@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type CSSProperties, type HTMLAttributes } from "react";
-import { DIGITS } from "@/lib/waitlist-api";
+import { DIGITS } from "@/lib/constants";
 
 /** A character of hero text; muted renders in the placeholder gray. */
 export type Glyph = { char: string; muted?: boolean };

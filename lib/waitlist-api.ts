@@ -1,5 +1,4 @@
-/** Both the invite code and the phone number are 9 digits in the design. */
-export const DIGITS = 9;
+import { DIGITS } from "./constants";
 
 export type WaitlistResult = { ok: true; position: number } | { ok: false };
 
@@ -30,7 +29,7 @@ export type DetailKey = keyof Details;
 export const DETAIL_VALID: Record<DetailKey, (value: string) => boolean> = {
   name: (v) => v.trim().length >= 2,
   email: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()),
-  phone: (v) => v.length === DIGITS,
+  phone: (v) => new RegExp(`^\\d{${DIGITS}}$`).test(v),
 };
 
 /** Mock — replace with the real API call. */

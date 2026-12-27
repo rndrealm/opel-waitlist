@@ -5,22 +5,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { TextButton } from "@/components/ui/text-button";
 import { TextMorph } from "@/components/ui/text-morph";
 import { useWaitlistFlow, type Mode } from "@/hooks/use-waitlist-flow";
+import { COPY } from "@/lib/constants";
 import { Coin } from "./coin";
 import { DigitField, fieldGlyphs, INVITE_FORMAT, PHONE_FORMAT } from "./digit-field";
 import { HeroSwap } from "./hero-swap";
 import { SentenceForm } from "./sentence-form";
 import { SiteNav } from "./site-nav";
 import { StepCopy } from "./step-copy";
-
-const COPY = {
-  ask: ["dime is invitation only for now,", "request your access to get in the line."],
-  phone: ["enter your phone number", "to join the waitlist."],
-  inviteDone: ["invitation confirmed.", "enter your details to complete", "your registration."],
-  requestDone: ["we’ve got your number.", "if a spot opens up, we’ll give you a buzz."],
-  detailsInvite: ["you are now on the list.", "leave us your phone and we’ll", "let you know when your dime is ready."],
-  detailsRequest: ["you are now on the list.", "leave us your name and email and", "we’ll let you know when your dime is ready."],
-  sent: ["you’re all set.", "we’ll be in touch", "when your dime is ready."],
-};
 
 const FORMATS = { invite: INVITE_FORMAT, request: PHONE_FORMAT };
 const OTHER: Record<Mode, Mode> = { invite: "request", request: "invite" };
