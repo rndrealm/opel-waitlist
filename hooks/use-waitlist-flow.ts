@@ -36,8 +36,6 @@ type State = {
   /** Increments on every rejection — drives the shake and refocus. */
   errorCount: number;
   error: string;
-  /** Set when an invite code becomes complete by typing; consumed by auto-submit. */
-  autoSubmit: boolean;
   details: Details;
 };
 
@@ -64,7 +62,6 @@ const initialState: State = {
   position: null,
   errorCount: 0,
   error: "",
-  autoSubmit: false,
   details: { name: "", email: "", phone: "" },
 };
 
@@ -73,7 +70,7 @@ function reducer(state: State, action: Action): State {
     case "input": {
       if (state.stage !== "entering") return state;
       const value = action.value.replace(/\D/g, "").slice(0, DIGITS);
-      return { ...state, value, error: "", autoSubmit: state.mode === "invite" && value.length === DIGITS };
+      return { ...state, value, error: "" };
     }
     case "switch":
       if (state.stage !== "entering" || state.mode === action.mode) return state;
@@ -84,14 +81,13 @@ function reducer(state: State, action: Action): State {
         previousValue: state.value,
         value: "",
         error: "",
-        autoSubmit: false,
       };
     case "switched":
       return state.stage === "switching" ? { ...state, stage: "entering" } : state;
     case "submit":
-      return { ...state, stage: "checking", autoSubmit: false };
+      return { ...state, stage: "checking" };
     case "reject":
-      return { ...state, stage: "entering", autoSubmit: false, error: action.error, errorCount: state.errorCount + 1 };
+      return { ...state, stage: "entering", error: action.error, errorCount: state.errorCount + 1 };
     case "accept":
       return { ...state, stage: "revealing", position: action.position };
     case "revealed":
@@ -122,9 +118,15 @@ function reducer(state: State, action: Action): State {
   }
 }
 
+/**
+ * How long the invite step shows its loading spinner, at minimum (a slower server extends it).
+ * Set to 0 to remove the loading state: no spinner and no added wait.
+ */
+const INVITE_LOADING_MS: number = 1500;
+
 const API = { invite: redeemInvite, request: requestInvite };
 
-export function useWaitlistFlow({ autoSubmitDelay = 350 } = {}) {
+export function useWaitlistFlow() {
   const [state, dispatch] = useReducer(reducer, initialState);
   // Ignores responses that arrive after a reset or a newer submit.
   const requestId = useRef(0);
@@ -139,7 +141,11 @@ export function useWaitlistFlow({ autoSubmitDelay = 350 } = {}) {
 
     dispatch({ type: "submit" });
     const id = ++requestId.current;
-    const result = await API[state.mode](state.value);
+    const minLoading = state.mode === "invite" ? INVITE_LOADING_MS : 0;
+    const [result] = await Promise.all([
+      API[state.mode](state.value),
+      new Promise((resolve) => setTimeout(resolve, minLoading)),
+    ]);
     if (id !== requestId.current) return;
 
     dispatch(result.ok ? { type: "accept", position: result.position } : { type: "reject", error: errors.invalid });
@@ -158,12 +164,6 @@ export function useWaitlistFlow({ autoSubmitDelay = 350 } = {}) {
     dispatch(result.ok ? { type: "sent" } : { type: "sendFailed", error: ERRORS.send });
   }, [state.stage, state.details, invalidDetail]);
 
-  useEffect(() => {
-    if (!state.autoSubmit) return;
-    const timer = setTimeout(submit, autoSubmitDelay);
-    return () => clearTimeout(timer);
-  }, [state.autoSubmit, submit, autoSubmitDelay]);
-
   const setValue = useCallback((value: string) => dispatch({ type: "input", value }), []);
   const switchMode = useCallback((mode: Mode) => dispatch({ type: "switch", mode }), []);
   const switched = useCallback(() => dispatch({ type: "switched" }), []);
@@ -177,6 +177,8 @@ export function useWaitlistFlow({ autoSubmitDelay = 350 } = {}) {
 
   return {
     ...state,
+    /** Show the spinner in place of the invite step's Continue button. */
+    loading: INVITE_LOADING_MS > 0 && state.mode === "invite" && state.stage === "checking",
     complete: state.value.length === DIGITS,
     detailKeys,
     /** First detail that isn't valid yet, or null when the sentence is complete. */
