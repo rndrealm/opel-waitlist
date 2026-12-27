@@ -8,6 +8,7 @@ import { COPY } from "@/lib/constants";
 import { Coin } from "./coin";
 import { DigitField, fieldGlyphs, INVITE_FORMAT, PHONE_FORMAT } from "./digit-field";
 import { HeroSwap } from "./hero-swap";
+import { Landing } from "./landing";
 import { SentenceForm } from "./sentence-form";
 import { SiteNav } from "./site-nav";
 import { StepCopy } from "./step-copy";
@@ -25,11 +26,14 @@ export function Waitlist() {
   const flow = useWaitlistFlow();
   const { mode, stage } = flow;
   const format = FORMATS[mode];
+  const landing = stage === "landing";
   const entering = stage === "entering" || stage === "checking";
   const done = stage === "done";
   const onDetails = stage === "details" || stage === "sending" || stage === "sent";
   const resolved = stage === "revealing" || done || onDetails;
   const codeError = entering && flow.error ? flow.error : "";
+
+  const coinSlot = useRef<HTMLDivElement>(null);
 
   // When a result settles, the field that had focus is gone: move focus to the next action
   // so keyboard and screen reader users aren't dropped back at the top of the page.
@@ -55,103 +59,120 @@ export function Waitlist() {
     (flow.error && `${flow.error}${flow.errorCount % 2 ? "\u00a0" : ""}`);
 
   return (
-    <main className="relative flex min-h-dvh flex-1 flex-col items-center justify-center overflow-hidden bg-white">
+    // font-display here as well as on <body>: browser extensions that restyle body would otherwise win.
+    <main className="group/page font-display font-semibold relative flex min-h-dvh flex-1 flex-col items-center justify-center overflow-hidden bg-white">
       <h1 className="sr-only">Dime waitlist</h1>
-      <SiteNav onLogoClick={flow.reset} />
-      <Coin digits={flow.value.length} tossed={resolved} />
+      <SiteNav visible={!landing} onLogoClick={flow.reset} />
+      <Coin
+        digits={flow.value.length}
+        rewarded={resolved || (flow.complete && !flow.error)}
+        packed={stage === "sent"}
+        landing={landing}
+        landingSlot={coinSlot}
+      />
+      <Landing visible={landing} onEnter={flow.enter} coinSlot={coinSlot} />
 
       {/* Hero: the digit field, a swap animation between states, or the details sentence. */}
-      <div className="intro-digits relative grid place-items-center">
-        {stage === "switching" ? (
-          <HeroSwap
-            from={fieldGlyphs(FORMATS[OTHER[mode]], flow.previousValue)}
-            to={fieldGlyphs(format, "")}
-            onDone={flow.switched}
-          />
-        ) : entering ? (
-          <form
-            id="waitlist"
-            noValidate
-            onSubmit={(e) => {
-              e.preventDefault();
-              flow.submit();
-            }}
-          >
-            <DigitField
-              key={mode}
-              format={format}
-              value={flow.value}
-              onChange={flow.setValue}
-              busy={stage === "checking"}
-              errorCount={flow.errorCount}
-              errorId={codeError ? "code-error" : undefined}
-              describedBy="ask-copy"
-            />
-          </form>
-        ) : (
-          // Stays mounted under the sentence so it can fade out in place.
-          <div
-            aria-hidden={onDetails}
-            className={`col-start-1 row-start-1 transition duration-500 ease-out ${onDetails ? "scale-95 opacity-0 blur-md" : ""}`}
-          >
+      {!landing && (
+        <div className="intro-digits relative grid animate-[fade-in_600ms_ease-out_250ms_both] place-items-center">
+          {stage === "switching" ? (
             <HeroSwap
-              from={fieldGlyphs(format, flow.value)}
-              to={RESULT[mode](flow.position!)}
-              onDone={flow.revealed}
+              from={fieldGlyphs(FORMATS[OTHER[mode]], flow.previousValue)}
+              to={fieldGlyphs(format, "")}
+              onDone={flow.switched}
             />
-          </div>
-        )}
-
-        {onDetails && (
-          <div className="col-start-1 row-start-1 animate-[fade-in_600ms_ease-out_250ms_both]">
-            <SentenceForm
-              keys={flow.detailKeys}
-              values={flow.details}
-              onChange={flow.setDetail}
-              onSend={flow.sendDetails}
-              invalid={flow.invalidDetail}
-              locked={stage !== "details"}
-            />
-          </div>
-        )}
-
-        {/* Line under the hero: "Continue" once complete (morphs to "Continuing"), errors, then the "number in line" label. */}
-        <div className="absolute top-full left-1/2 mt-2 flex -translate-x-1/2 flex-col items-center gap-3 whitespace-nowrap">
-          {((stage === "entering" && flow.complete) || stage === "checking" || stage === "revealing") && (
-            <div className="animate-fade-in">
-              {/* Stays mounted while the result is revealed so it can fade out. */}
-              <TextButton
-                type="submit"
-                form="waitlist"
-                disabled={stage !== "entering"}
-                className={`transition duration-300 ease-out ${stage === "revealing" ? "opacity-0 blur-[3px]" : ""}`}
-              >
-                <TextMorph text={stage === "entering" ? "Continue" : "Continuing"} />
-              </TextButton>
+          ) : entering ? (
+            <form
+              id="waitlist"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                flow.submit();
+              }}
+            >
+              <DigitField
+                key={mode}
+                format={format}
+                value={flow.value}
+                onChange={flow.setValue}
+                busy={stage === "checking"}
+                errorCount={flow.errorCount}
+                errorId={codeError ? "code-error" : undefined}
+                describedBy="ask-copy"
+              />
+            </form>
+          ) : (
+            // Stays mounted under the sentence so it can fade out in place.
+            <div
+              aria-hidden={onDetails}
+              className={`col-start-1 row-start-1 transition duration-500 ease-out ${onDetails ? "scale-95 opacity-0 blur-md" : ""}`}
+            >
+              <HeroSwap
+                from={fieldGlyphs(format, flow.value)}
+                to={RESULT[mode](flow.position!)}
+                onDone={flow.revealed}
+              />
             </div>
           )}
-          {/* Visible error text (the status region announces it). */}
-          {codeError && (
-            <p id="code-error" className="animate-fade-in text-body-2 text-neutral-950 lowercase">
-              {codeError}
-            </p>
+
+          {onDetails && (
+            <div className="col-start-1 row-start-1 animate-[fade-in_600ms_ease-out_250ms_both]">
+              {/* Clears the middle of the page for the case. */}
+              <div
+                inert={stage === "sent"}
+                className={`transition duration-500 ease-out ${stage === "sent" ? "scale-95 opacity-0 blur-md" : ""}`}
+              >
+                <SentenceForm
+                  keys={flow.detailKeys}
+                  values={flow.details}
+                  onChange={flow.setDetail}
+                  onSend={flow.sendDetails}
+                  invalid={flow.invalidDetail}
+                  locked={stage !== "details"}
+                />
+              </div>
+            </div>
           )}
-          {mode === "request" && done && <p className="animate-fade-in text-body-2 text-neutral-950">number in line</p>}
+
+          {/* Line under the hero: "Continue" once complete (morphs to "Continuing"), errors, then the "number in line" label. */}
+          <div className="absolute top-full left-1/2 mt-[min(16px,1.5svh)] flex -translate-x-1/2 flex-col items-center gap-3 whitespace-nowrap">
+            {((stage === "entering" && flow.complete) || stage === "checking" || stage === "revealing") && (
+              <div className="animate-fade-in">
+                {/* Stays mounted while the result is revealed so it can fade out. */}
+                <TextButton
+                  type="submit"
+                  form="waitlist"
+                  disabled={stage !== "entering"}
+                  className={`transition duration-300 ease-out ${stage === "revealing" ? "opacity-0 blur-[3px]" : ""}`}
+                >
+                  <TextMorph text={stage === "entering" ? "Continue" : "Continuing"} />
+                </TextButton>
+              </div>
+            )}
+            {/* Visible error text (the status region announces it). */}
+            {codeError && (
+              <p id="code-error" className="animate-fade-in text-body-2 text-neutral-950 lowercase">
+                {codeError}
+              </p>
+            )}
+            {mode === "request" && done && (
+              <p className="animate-fade-in text-body-2 text-neutral-950">number in line</p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <p role="status" className="sr-only">
         {announcement}
       </p>
 
-      <div className="intro-fade [--intro-delay:350ms] absolute inset-x-0 bottom-[45px] grid justify-items-center px-6 text-center">
+      <div className="intro-fade [--intro-delay:350ms] absolute inset-x-0 bottom-[min(40px,6svh)] grid justify-items-center px-6 text-center">
         {/* One block for both entry modes: the copy cross-fades, the button label morphs. */}
         <StepCopy
           id="ask-copy"
           lines={{ invite: COPY.ask, request: COPY.phone }}
           active={mode}
-          visible={!resolved}
-          gap="sm"
+          visible={!landing && !resolved}
           action={
             <TextButton onClick={() => flow.switchMode(OTHER[mode])}>
               <TextMorph text={mode === "invite" ? "Request" : "I have an invitation number"} />
@@ -161,7 +182,6 @@ export function Waitlist() {
         <StepCopy
           lines={COPY.inviteDone}
           visible={done && mode === "invite"}
-          gap="lg"
           action={
             <TextButton ref={continueInvite} onClick={flow.toDetails}>
               Continue
@@ -171,7 +191,6 @@ export function Waitlist() {
         <StepCopy
           lines={COPY.requestDone}
           visible={done && mode === "request"}
-          gap="sm"
           action={
             <TextButton ref={continueRequest} onClick={flow.toDetails}>
               Continue
@@ -183,7 +202,6 @@ export function Waitlist() {
           lines={{ details: mode === "invite" ? COPY.detailsInvite : COPY.detailsRequest, sent: COPY.sent }}
           active={stage === "sent" ? "sent" : "details"}
           visible={onDetails}
-          gap="lg"
           action={
             <TextButton
               type="submit"

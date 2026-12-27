@@ -15,6 +15,7 @@ import {
 export type Mode = "invite" | "request";
 
 /**
+ * landing    – opening screen, before the form
  * entering   – typing digits
  * switching  – animating between the invite and request fields
  * checking   – waiting on the server
@@ -24,7 +25,7 @@ export type Mode = "invite" | "request";
  * sending    – details sent, waiting on the server
  * sent       – all done
  */
-export type Stage = "entering" | "switching" | "checking" | "revealing" | "done" | "details" | "sending" | "sent";
+export type Stage = "landing" | "entering" | "switching" | "checking" | "revealing" | "done" | "details" | "sending" | "sent";
 
 type State = {
   mode: Mode;
@@ -40,6 +41,7 @@ type State = {
 };
 
 type Action =
+  | { type: "enter" }
   | { type: "input"; value: string }
   | { type: "switch"; mode: Mode }
   | { type: "switched" }
@@ -56,7 +58,7 @@ type Action =
 
 const initialState: State = {
   mode: "invite",
-  stage: "entering",
+  stage: "landing",
   value: "",
   previousValue: "",
   position: null,
@@ -67,6 +69,8 @@ const initialState: State = {
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
+    case "enter":
+      return state.stage === "landing" ? { ...state, stage: "entering" } : state;
     case "input": {
       if (state.stage !== "entering") return state;
       const value = action.value.replace(/\D/g, "").slice(0, DIGITS);
@@ -164,6 +168,7 @@ export function useWaitlistFlow() {
     dispatch(result.ok ? { type: "sent" } : { type: "sendFailed", error: ERRORS.send });
   }, [state.stage, state.details, invalidDetail]);
 
+  const enter = useCallback(() => dispatch({ type: "enter" }), []);
   const setValue = useCallback((value: string) => dispatch({ type: "input", value }), []);
   const switchMode = useCallback((mode: Mode) => dispatch({ type: "switch", mode }), []);
   const switched = useCallback(() => dispatch({ type: "switched" }), []);
@@ -181,6 +186,7 @@ export function useWaitlistFlow() {
     detailKeys,
     /** First detail that isn't valid yet, or null when the sentence is complete. */
     invalidDetail,
+    enter,
     setValue,
     submit,
     switchMode,

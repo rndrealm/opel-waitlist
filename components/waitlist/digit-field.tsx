@@ -16,7 +16,7 @@ export type DigitFormat = {
 };
 
 export const INVITE_FORMAT: DigitFormat = {
-  layout: [0, 1, 2, " ", " ", 3, 4, 5, " ", 6, 7, 8], // "123  456 789"
+  layout: [0, 1, 2, " ", " ", 3, 4, 5, " ", " ", 6, 7, 8], // "123  456  789"
   placeholder: "123456789",
   label: `Invite code, ${DIGITS} digits`,
   autoComplete: "one-time-code",

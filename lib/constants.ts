@@ -5,6 +5,8 @@ export const DIGITS = 9;
 
 /** Bottom copy, one string per line. */
 export const COPY = {
+  landingTitle: ["claim", "your dime"],
+  landing: ["dime is available by invitation only.", "bring your number, or ask for one to join the waitlist."],
   ask: ["dime is invitation only for now,", "request your access to get in the line."],
   phone: ["enter your phone number", "to join the waitlist."],
   inviteDone: ["invitation confirmed.", "enter your details to complete", "your registration."],
@@ -46,7 +48,7 @@ export type Blank = {
 export const BLANKS: Record<DetailKey, Blank> = {
   name: {
     key: "name",
-    before: "i’m",
+    before: "I’m",
     after: ",",
     label: "Your name",
     layout: [{ placeholder: "name", min: 2, autoComplete: "name" }],

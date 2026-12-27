@@ -6,8 +6,6 @@ type Props = {
   lines: string[] | Record<string, string[]>;
   active?: string;
   visible: boolean;
-  /** Space between the copy and the action, per design. */
-  gap: "sm" | "lg";
   action: ReactNode;
 };
 
@@ -16,7 +14,7 @@ type Props = {
  * and cross-fade: lines stagger in with a blur, then the action. With keyed
  * `lines`, the copy cross-fades in place while the action stays put.
  */
-export function StepCopy({ id, lines, active, visible, gap, action }: Props) {
+export function StepCopy({ id, lines, active, visible, action }: Props) {
   const sets = Array.isArray(lines) ? { default: lines } : lines;
   const current = Array.isArray(lines) ? "default" : active;
   const longest = Math.max(...Object.values(sets).map((set) => set.length));
@@ -24,9 +22,9 @@ export function StepCopy({ id, lines, active, visible, gap, action }: Props) {
   return (
     <div
       inert={!visible}
-      className={`col-start-1 row-start-1 flex flex-col items-center self-end ${gap === "sm" ? "gap-[29px]" : "gap-[47px]"}`}
+      className="col-start-1 row-start-1 flex flex-col items-center gap-[min(28px,4svh)] self-end"
     >
-      <div className="grid text-body-1 lowercase text-black">
+      <div className="grid text-body-2 font-bold lowercase text-black">
         {Object.entries(sets).map(([key, set]) => {
           const shown = visible && key === current;
           return (
@@ -34,7 +32,7 @@ export function StepCopy({ id, lines, active, visible, gap, action }: Props) {
               {set.map((line, i) => (
                 <span
                   key={line}
-                  className="block transition duration-500 ease-out"
+                  className="block text-balance transition duration-500 ease-out"
                   style={{
                     opacity: shown ? 1 : 0,
                     filter: shown ? "blur(0)" : "blur(6px)",
