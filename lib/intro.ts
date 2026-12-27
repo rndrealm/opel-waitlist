@@ -49,7 +49,8 @@ export function startIntro(maxMs: number) {
   return true;
 }
 
-export const introPlaying = () => document.documentElement.dataset.intro === "play";
+export const introPlaying = () =>
+  document.documentElement.dataset.intro === "play";
 
 export function revealPage() {
   if (introPlaying()) document.dispatchEvent(new Event(REVEAL_EVENT));

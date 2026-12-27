@@ -44,6 +44,12 @@ export function Waitlist() {
     (mode === "invite" ? continueInvite : continueRequest).current?.focus({ preventScroll: true });
   }, [done, mode]);
 
+  // After Send the form goes inert and the button disables: hand focus to the sent message.
+  const sent = stage === "sent";
+  useEffect(() => {
+    if (sent) document.getElementById("details-copy")?.focus({ preventScroll: true });
+  }, [sent]);
+
   // Screen-reader status per stage; falls back to the current error.
   const announcement =
     {
@@ -199,6 +205,7 @@ export function Waitlist() {
         />
         {/* Details: copy cross-fades to the sent message; the button morphs Send → Sending → Sent. */}
         <StepCopy
+          id="details-copy"
           lines={{ details: mode === "invite" ? COPY.detailsInvite : COPY.detailsRequest, sent: COPY.sent }}
           active={stage === "sent" ? "sent" : "details"}
           visible={onDetails}

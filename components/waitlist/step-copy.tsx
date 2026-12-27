@@ -28,7 +28,14 @@ export function StepCopy({ id, lines, active, visible, action }: Props) {
         {Object.entries(sets).map(([key, set]) => {
           const shown = visible && key === current;
           return (
-            <p key={key} id={shown ? id : undefined} aria-hidden={!shown} className="col-start-1 row-start-1 self-end">
+            <p
+              key={key}
+              id={shown ? id : undefined}
+              // Focusable from script only, so a step can hand focus to its copy.
+              tabIndex={shown && id ? -1 : undefined}
+              aria-hidden={!shown}
+              className="col-start-1 row-start-1 self-end outline-none"
+            >
               {set.map((line, i) => (
                 <span
                   key={line}

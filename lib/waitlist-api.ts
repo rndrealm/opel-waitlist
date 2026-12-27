@@ -33,7 +33,9 @@ export const DETAIL_VALID: Record<DetailKey, (value: string) => boolean> = {
 };
 
 /** Mock — replace with the real API call. */
-export async function submitDetails(details: Details): Promise<{ ok: boolean }> {
+export async function submitDetails(
+  details: Details,
+): Promise<{ ok: boolean }> {
   await delay(600);
   return { ok: Boolean(details.name && details.email) };
 }

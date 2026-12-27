@@ -21,6 +21,20 @@ export function Landing({ visible, onEnter, coinSlot }: Props) {
     else if (left.current) enter.current?.focus({ preventScroll: true });
   }, [visible]);
 
+  // Nothing has focus on first load, so Enter anywhere on this screen means "Enter".
+  useEffect(() => {
+    if (!visible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      // Leave Enter alone on anything that already handles it (the Enter button itself, the logo, dev tools).
+      if (e.target instanceof Element && e.target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      onEnter();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [visible, onEnter]);
+
   return (
     <section
       inert={!visible}
