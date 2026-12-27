@@ -38,7 +38,7 @@ type Props = {
 };
 
 /**
- * Details as a fill-in sentence: "i’m [name], write to me at [jon]@[email].[com] or call ([123]) [000]-[000]."
+ * Details as a fill-in sentence: "I’m [name], write to me at [jon]@[email].[com] or call ([123]) [000]-[000]."
  * A part keeps its placeholder width while edited, so typing doesn't reflow the sentence.
  */
 export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }: Props) {
@@ -111,6 +111,18 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
       const whole = CODEC.email.split(clean);
       return set(whole, [whole[2] ? 2 : 1, "end"]);
     }
+    // Space bar: finishes the ending ("" or "c" → "com"), otherwise moves on to the next part.
+    if (/\s$/.test(next) && clean === parts[index]) {
+      const { placeholder } = partsOf(BLANKS.email)[index];
+      if (index === 2 && clean !== placeholder && placeholder.startsWith(clean)) {
+        parts[2] = placeholder;
+        return set(parts, [2, "end"]);
+      }
+      const following = keys[keys.indexOf(key) + 1];
+      if (clean && index < 2) focusPart(key, index + 1, "end");
+      else if (clean && following) focusPart(following, 0, "end");
+      return;
+    }
     const value = clean.replace(/@/g, "");
     if (index === 1 && value.includes(".")) {
       const dot = value.lastIndexOf(".");
@@ -170,7 +182,7 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
           e.preventDefault();
           attemptSend();
         }}
-        className="isolate max-w-[min(92vw,900px)] text-center text-balance text-[clamp(28px,4.2vw,48px)] leading-[1.25] text-ink lowercase outline-none"
+        className="isolate max-w-[min(100vw-3rem,900px)] text-center text-balance text-[clamp(28px,4.2vw,48px)] leading-[1.25] font-bold text-ink outline-none"
       >
         {keys.map((key, blankIndex) => {
           const blank = BLANKS[key];
@@ -187,14 +199,21 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
                   role={multi ? "group" : undefined}
                   aria-label={multi ? blank.label : undefined}
                   onAnimationEnd={(e) => e.target === e.currentTarget && setShaking(null)}
-                  className={`relative inline-flex items-baseline align-baseline whitespace-nowrap ${key === "phone" ? "tabular-nums" : ""} ${
+                  className={`relative inline-flex items-baseline align-baseline whitespace-nowrap ${
                     shaking === key ? "animate-shake" : ""
                   }`}
                 >
                   {blank.layout.map((item, i) => {
                     if (typeof item === "string") {
+                      // No "@" in the empty sentence; it appears once the address reaches the domain.
+                      const hidden =
+                        item === "@" && !(parts[0] && (parts[1] || parts[2] || editing === `${key}-1`));
                       return (
-                        <span key={i} aria-hidden className="whitespace-pre">
+                        <span
+                          key={i}
+                          aria-hidden
+                          className={`whitespace-pre transition-opacity duration-200 ${hidden ? "opacity-0" : ""}`}
+                        >
                           {item}
                         </span>
                       );
@@ -240,7 +259,7 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
                           aria-required
                           aria-invalid={attempted && !valid ? true : undefined}
                           aria-describedby={error && invalid === key ? "details-error" : undefined}
-                          className="col-start-1 row-start-1 w-full min-w-0 bg-transparent p-0 normal-case text-ink caret-ink outline-none placeholder:text-gray-2"
+                          className="col-start-1 row-start-1 w-full min-w-0 font-display bg-transparent p-0 normal-case text-ink caret-ink outline-none placeholder:text-gray-2"
                         />
                       </span>
                     );

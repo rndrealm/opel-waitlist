@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import { Inter_Tight } from "next/font/google";
+import { Schibsted_Grotesk } from "next/font/google";
+import { AgentationToolbar } from "@/components/agentation-toolbar";
 import { INTRO_SCRIPT } from "@/lib/intro";
 import "./globals.css";
 
-// Stand-in for "Die Grotesk C" Medium until the licensed font files are added
-// (then switch this to next/font/local with the same `variable`).
-const display = Inter_Tight({
+const display = Schibsted_Grotesk({
   variable: "--font-display-src",
-  weight: "500",
+  // 600 is the regular text weight: Schibsted at 500 is lighter than the design's Die Grotesk Medium.
+  weight: ["600", "700"],
   subsets: ["latin"],
 });
 
@@ -23,7 +23,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col font-display">{children}</body>
+      <body className="min-h-full flex flex-col font-display">
+        {children}
+        {process.env.NODE_ENV === "development" && <AgentationToolbar />}
+      </body>
     </html>
   );
 }
