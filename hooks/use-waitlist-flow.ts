@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import { DIGITS, ERRORS } from "@/lib/constants";
 import {
   DETAIL_VALID,
-  DIGITS,
   redeemInvite,
   requestInvite,
   submitDetails,
@@ -106,7 +106,9 @@ function reducer(state: State, action: Action): State {
       };
     case "detail": {
       if (state.stage !== "details") return state;
-      const value = action.key === "phone" ? action.value.replace(/\D/g, "").slice(0, DIGITS) : action.value;
+      // Phone keeps a space for each missing digit so the sentence's 3-3-3 boxes hold their own digits.
+      const value =
+        action.key === "phone" ? action.value.replace(/[^\d ]/g, "").slice(0, DIGITS).trimEnd() : action.value;
       return { ...state, error: "", details: { ...state.details, [action.key]: value } };
     }
     case "send":
@@ -121,10 +123,6 @@ function reducer(state: State, action: Action): State {
 }
 
 const API = { invite: redeemInvite, request: requestInvite };
-const ERRORS = {
-  invite: { incomplete: `Enter all ${DIGITS} digits of your invite code.`, invalid: "That invite code isn’t valid." },
-  request: { incomplete: `Enter all ${DIGITS} digits of your phone number.`, invalid: "We couldn’t add that number." },
-};
 
 export function useWaitlistFlow({ autoSubmitDelay = 350 } = {}) {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -157,7 +155,7 @@ export function useWaitlistFlow({ autoSubmitDelay = 350 } = {}) {
     const id = ++requestId.current;
     const result = await submitDetails(state.details);
     if (id !== requestId.current) return;
-    dispatch(result.ok ? { type: "sent" } : { type: "sendFailed", error: "We couldn’t save your details. Try again." });
+    dispatch(result.ok ? { type: "sent" } : { type: "sendFailed", error: ERRORS.send });
   }, [state.stage, state.details, invalidDetail]);
 
   useEffect(() => {

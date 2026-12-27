@@ -1,118 +1,158 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useRef, useState, type KeyboardEvent } from "react";
+import { BLANKS, type Blank, type Part } from "@/lib/constants";
 import { DETAIL_VALID, type DetailKey, type Details } from "@/lib/waitlist-api";
-import { PHONE_FORMAT } from "./digit-field";
 
-type Blank = {
-  key: DetailKey;
-  placeholder: string;
-  /** Sentence text before this blank. */
-  before: string;
-  /** Punctuation glued to the end of the blank so it never wraps onto its own line. */
-  after?: string;
-  type: "text" | "email" | "tel";
-  autoComplete: string;
-  label: string;
-  /** Shown (and announced) when Send is pressed while this blank is invalid. */
-  error: string;
-};
+const partsOf = (blank: Blank) => blank.layout.filter((p): p is Part => typeof p !== "string");
 
-const BLANKS: Record<DetailKey, Blank> = {
-  name: {
-    key: "name",
-    before: "i’m",
-    after: ",",
-    placeholder: "name",
-    type: "text",
-    autoComplete: "name",
-    label: "Your name",
-    error: "Add your name.",
-  },
+/** Stored value ⇄ one string per input. */
+const CODEC: Record<DetailKey, { split: (v: string) => string[]; join: (parts: string[]) => string }> = {
+  name: { split: (v) => [v], join: ([v]) => v },
+  // Split at the first @ and last dot: ada | opal.co | uk
   email: {
-    key: "email",
-    before: "write to me at",
-    placeholder: "hello@email.com",
-    type: "email",
-    autoComplete: "email",
-    label: "Your email",
-    error: "That email doesn’t look right.",
+    split: (v) => {
+      if (!v) return ["", "", ""];
+      const at = v.indexOf("@");
+      if (at < 0) return [v, "", ""];
+      const rest = v.slice(at + 1);
+      const dot = rest.lastIndexOf(".");
+      return dot < 0 ? [v.slice(0, at), rest, ""] : [v.slice(0, at), rest.slice(0, dot), rest.slice(dot + 1)];
+    },
+    join: (parts) => (parts.some(Boolean) ? `${parts[0]}@${parts[1]}.${parts[2]}` : ""),
   },
+  // A space per missing digit: "42 923" → 42 | 923 | ""
   phone: {
-    key: "phone",
-    before: "or call",
-    placeholder: "(123) 000-000",
-    type: "tel",
-    autoComplete: "tel-national",
-    label: "Your phone number",
-    error: "Add all 9 digits of your phone number.",
+    split: (v) => [0, 3, 6].map((at) => v.padEnd(9).slice(at, at + 3).trim()),
+    join: (parts) => parts.map((p) => p.padEnd(3)).join("").trimEnd(),
   },
 };
-
-/** "(423) 92" — digits laid into the phone format, literals shown once typing reaches past them. */
-function formatPhone(digits: string) {
-  let out = "";
-  for (const slot of PHONE_FORMAT.layout) {
-    if (typeof slot === "number") {
-      if (slot >= digits.length) break;
-      out += digits[slot];
-    } else out += slot;
-  }
-  // Drop trailing literals so backspace never gets stuck on them.
-  return digits.length ? out.replace(/[^\d]+$/, "") : "";
-}
 
 type Props = {
   keys: DetailKey[];
   values: Details;
   onChange: (key: DetailKey, value: string) => void;
   onSend: () => void;
-  /** First invalid field, or null — Send focuses and shakes it. */
   invalid: DetailKey | null;
   locked: boolean;
 };
 
 /**
- * Details as one sentence with inline blanks: "i’m [name], write to me at [email] or call [phone]."
- * Blanks size to their content and reflow with the text; a filled blank gets the highlighter mark.
+ * Details as a fill-in sentence: "i’m [name], write to me at [jon]@[email].[com] or call ([123]) [000]-[000]."
+ * A part keeps its placeholder width while edited, so typing doesn't reflow the sentence.
  */
 export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }: Props) {
   const form = useRef<HTMLFormElement>(null);
-  const inputs = useRef<Partial<Record<DetailKey, HTMLInputElement | null>>>({});
+  const inputs = useRef<Partial<Record<DetailKey, (HTMLInputElement | null)[]>>>({});
   const [shaking, setShaking] = useState<DetailKey | null>(null);
-  /** Set by a Send attempt with an invalid blank: from then on invalid blanks are flagged. */
+  /** Flag invalid blanks only after a failed Send. */
   const [attempted, setAttempted] = useState(false);
-  /** Counts failed attempts so a repeated error is announced again. */
   const [attempts, setAttempts] = useState(0);
+  /** Focused name/email part, e.g. "email-1". */
+  const [editing, setEditing] = useState<string | null>(null);
 
-  const firstKey = keys[0];
-  useEffect(() => {
-    inputs.current[firstKey]?.focus();
-  }, [firstKey]);
+  const input = (key: DetailKey, index: number) => inputs.current[key]?.[index] ?? null;
 
-  // Once sending starts, move focus off the locked blank (no blinking caret) onto the form
-  // itself — not <body>, so keyboard and screen reader users keep their place.
-  useEffect(() => {
-    if (locked) form.current?.focus({ preventScroll: true });
-  }, [locked]);
+  /** Focus after React renders the new value. */
+  const focusPart = (key: DetailKey, index: number, at: "start" | "end") =>
+    requestAnimationFrame(() => {
+      const el = input(key, index);
+      if (!el) return;
+      el.focus();
+      const pos = at === "start" ? 0 : el.value.length;
+      el.setSelectionRange(pos, pos);
+    });
 
   const attemptSend = () => {
-    if (!invalid) return onSend();
+    if (!invalid) {
+      onSend();
+      // Off the soon-locked input, but not to <body>, so assistive tech keeps its place.
+      form.current?.focus({ preventScroll: true });
+      return;
+    }
     setAttempted(true);
     setAttempts((n) => n + 1);
-    inputs.current[invalid]?.focus();
-    // Restart the shake without remounting the input (that would drop focus).
+    const parts = CODEC[invalid].split(values[invalid]);
+    const short = partsOf(BLANKS[invalid]).findIndex((part, i) => parts[i].trim().length < part.min);
+    input(invalid, Math.max(0, short))?.focus();
+    // Restart the shake without remounting (keeps focus).
     setShaking(null);
     requestAnimationFrame(() => setShaking(invalid));
   };
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>, index: number) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    // Enter moves to the next blank; on the last one it sends.
-    const next = keys[index + 1];
-    if (next) inputs.current[next]?.focus();
-    else attemptSend();
+  /** One part changed → all parts. Handles @ / . jumps, paste and autofill. */
+  const change = (key: DetailKey, index: number, next: string) => {
+    const parts = CODEC[key].split(values[key]);
+    const set = (updated: string[], focus?: [number, "start" | "end"]) => {
+      onChange(key, CODEC[key].join(updated));
+      if (focus) focusPart(key, ...focus);
+    };
+
+    if (key === "name") return set([next]);
+
+    if (key === "phone") {
+      const digits = next.replace(/\D/g, "");
+      if (digits.length <= 3) {
+        const advance = digits.length === 3 && parts[index].length < 3 && index < 2;
+        parts[index] = digits;
+        return set(parts, advance ? [index + 1, "start"] : undefined);
+      }
+      // Paste / autofill: spill into the following boxes.
+      for (let i = index, d = digits; i < 3; i++, d = d.slice(3)) parts[i] = d.slice(0, 3);
+      const last = Math.min(2, index + Math.ceil(digits.length / 3) - 1);
+      return set(parts, [last, "end"]);
+    }
+
+    const clean = next.replace(/\s/g, "");
+    if (index === 0 && clean.includes("@")) {
+      const [local, ...rest] = clean.split("@");
+      // Typed "@" → jump; whole address → fill all.
+      if (!rest.join("")) return set([local, parts[1], parts[2]], [1, "start"]);
+      const whole = CODEC.email.split(clean);
+      return set(whole, [whole[2] ? 2 : 1, "end"]);
+    }
+    const value = clean.replace(/@/g, "");
+    if (index === 1 && value.includes(".")) {
+      const dot = value.lastIndexOf(".");
+      const ending = value.slice(dot + 1);
+      return set([parts[0], value.slice(0, dot), ending || parts[2]], [2, ending ? "end" : "start"]);
+    }
+    if (index === 2 && value.includes(".")) {
+      // "co." → domain becomes "opal.co", ending restarts.
+      const dot = value.lastIndexOf(".");
+      return set([parts[0], `${parts[1]}.${value.slice(0, dot)}`, value.slice(dot + 1)]);
+    }
+    parts[index] = value;
+    return set(parts);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>, key: DetailKey, index: number, blankIndex: number) => {
+    const el = e.currentTarget;
+    const count = partsOf(BLANKS[key]).length;
+    const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+    const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const next = keys[blankIndex + 1];
+      if (next) input(next, 0)?.focus();
+      else attemptSend();
+    } else if (e.key === "Backspace" && atStart && index > 0) {
+      e.preventDefault();
+      // Phone deletes across boxes, like one number.
+      if (key === "phone") {
+        const parts = CODEC.phone.split(values.phone);
+        parts[index - 1] = parts[index - 1].slice(0, -1);
+        onChange(key, CODEC.phone.join(parts));
+      }
+      focusPart(key, index - 1, "end");
+    } else if (e.key === "ArrowLeft" && atStart && index > 0) {
+      e.preventDefault();
+      focusPart(key, index - 1, "end");
+    } else if (e.key === "ArrowRight" && atEnd && index < count - 1) {
+      e.preventDefault();
+      focusPart(key, index + 1, "start");
+    }
   };
 
   const error = attempted && invalid ? BLANKS[invalid].error : "";
@@ -132,72 +172,88 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
         }}
         className="isolate max-w-[min(92vw,900px)] text-center text-balance text-[clamp(28px,4.2vw,48px)] leading-[1.25] text-ink lowercase outline-none"
       >
-        {keys.map((key, index) => {
+        {keys.map((key, blankIndex) => {
           const blank = BLANKS[key];
-          const raw = values[key];
-          const display = key === "phone" ? formatPhone(raw) : raw;
-          const valid = DETAIL_VALID[key](raw);
-          const filled = display.length > 0;
+          const parts = CODEC[key].split(values[key]);
+          const valid = DETAIL_VALID[key](values[key]);
+          const multi = parts.length > 1;
+          let partIndex = 0;
           return (
             <Fragment key={key}>
-              {index > 0 && " "}
+              {blankIndex > 0 && " "}
               {blank.before}{" "}
-              {/* nowrap keeps the blank and its trailing punctuation on one line */}
               <span className="whitespace-nowrap">
                 <span
+                  role={multi ? "group" : undefined}
+                  aria-label={multi ? blank.label : undefined}
                   onAnimationEnd={(e) => e.target === e.currentTarget && setShaking(null)}
-                  className={`relative inline-grid align-baseline whitespace-nowrap ${shaking === key ? "animate-shake" : ""}`}
+                  className={`relative inline-flex items-baseline align-baseline whitespace-nowrap ${key === "phone" ? "tabular-nums" : ""} ${
+                    shaking === key ? "animate-shake" : ""
+                  }`}
                 >
-                  {/* Highlighter mark as soon as the blank has text; validity only gates Send. */}
-                  <span
-                    aria-hidden
-                    className={`absolute -inset-x-[0.06em] inset-y-[0.08em] -z-10 origin-left bg-highlight transition-transform duration-300 ease-out ${
-                      filled ? "scale-x-100" : "scale-x-0"
-                    }`}
-                  />
-                  {/* Sizer: the blank is as wide as its text (or placeholder). */}
-                  <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre normal-case">
-                    {display || blank.placeholder}
-                  </span>
-                  <input
-                    ref={(el) => {
-                      inputs.current[key] = el;
-                    }}
-                    value={display}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      if (key !== "phone") return onChange(key, next);
-                      const digits = next.replace(/\D/g, "");
-                      // Deleting a literal ")" or "-" removes the digit before it.
-                      const removedLiteral = digits === raw && next.length < display.length;
-                      onChange(key, removedLiteral ? digits.slice(0, -1) : digits);
-                    }}
-                    onKeyDown={(e) => onKeyDown(e, index)}
-                    readOnly={locked}
-                    type={blank.type}
-                    inputMode={blank.type === "tel" ? "tel" : blank.type === "email" ? "email" : "text"}
-                    autoComplete={blank.autoComplete}
-                    autoCapitalize={key === "name" ? "words" : "off"}
-                    spellCheck={false}
-                    // size=1 drops the input's built-in ~20ch width so the sizer span decides.
-                    size={1}
-                    enterKeyHint={index === keys.length - 1 ? "send" : "next"}
-                    placeholder={blank.placeholder}
-                    aria-label={blank.label}
-                    aria-required
-                    aria-invalid={attempted && !valid ? true : undefined}
-                    aria-describedby={error && invalid === key ? "details-error" : undefined}
-                    className="col-start-1 row-start-1 w-full min-w-0 bg-transparent p-0 normal-case text-ink caret-ink outline-none placeholder:text-gray-2"
-                  />
+                  {blank.layout.map((item, i) => {
+                    if (typeof item === "string") {
+                      return (
+                        <span key={i} aria-hidden className="whitespace-pre">
+                          {item}
+                        </span>
+                      );
+                    }
+                    const index = partIndex++;
+                    const value = parts[index];
+                    return (
+                      <span key={i} className="relative inline-grid">
+                        <span
+                          aria-hidden
+                          className={`absolute -inset-x-[0.06em] inset-y-[0.08em] -z-10 origin-left bg-highlight transition-transform duration-300 ease-out ${
+                            value ? "scale-x-100" : "scale-x-0"
+                          }`}
+                        />
+                        {/* Width = max(sizers): placeholder while empty or edited, else the text. */}
+                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre normal-case">
+                          {!value || key === "phone" || editing === `${key}-${index}` ? item.placeholder : value}
+                        </span>
+                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre normal-case">
+                          {value}
+                        </span>
+                        <input
+                          ref={(el) => {
+                            (inputs.current[key] ??= [])[index] = el;
+                          }}
+                          value={value}
+                          onChange={(e) => change(key, index, e.target.value)}
+                          onKeyDown={(e) => onKeyDown(e, key, index, blankIndex)}
+                          onFocus={() => key !== "phone" && setEditing(`${key}-${index}`)}
+                          onBlur={() => setEditing(null)}
+                          readOnly={locked}
+                          type={blank.type === "email" ? "text" : blank.type}
+                          inputMode={blank.type === "tel" ? "numeric" : blank.type === "email" ? "email" : "text"}
+                          autoComplete={item.autoComplete ?? "off"}
+                          autoCapitalize={key === "name" ? "words" : "off"}
+                          spellCheck={false}
+                          autoFocus={blankIndex === 0 && index === 0}
+                          // Drop the default ~20ch width; the sizers decide.
+                          size={1}
+                          enterKeyHint={blankIndex === keys.length - 1 ? "send" : "next"}
+                          placeholder={item.placeholder}
+                          aria-label={item.label ?? blank.label}
+                          aria-required
+                          aria-invalid={attempted && !valid ? true : undefined}
+                          aria-describedby={error && invalid === key ? "details-error" : undefined}
+                          className="col-start-1 row-start-1 w-full min-w-0 bg-transparent p-0 normal-case text-ink caret-ink outline-none placeholder:text-gray-2"
+                        />
+                      </span>
+                    );
+                  })}
                 </span>
-                {index === keys.length - 1 ? "." : blank.after}
+                {blankIndex === keys.length - 1 ? "." : blank.after}
               </span>
             </Fragment>
           );
         })}
       </form>
 
-      {/* Visible + announced error after a failed Send; the nbsp toggle re-announces a repeat. */}
+      {/* The nbsp toggle re-announces a repeated error. */}
       <p
         id="details-error"
         role="alert"
