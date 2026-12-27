@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter_Tight } from "next/font/google";
+import { Cormorant_SC, Inter_Tight } from "next/font/google";
 import { INTRO_SCRIPT } from "@/lib/intro";
 import "./globals.css";
 
@@ -7,6 +7,13 @@ import "./globals.css";
 // (then switch this to next/font/local with the same `variable`).
 const display = Inter_Tight({
   variable: "--font-display-src",
+  weight: "500",
+  subsets: ["latin"],
+});
+
+// Printed member card only.
+const card = Cormorant_SC({
+  variable: "--font-card-src",
   weight: "500",
   subsets: ["latin"],
 });
@@ -19,7 +26,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // suppressHydrationWarning: the intro script sets data-intro on <html> before hydration.
-    <html lang="en" className={`${display.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${display.variable} ${card.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
       </head>

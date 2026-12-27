@@ -8,6 +8,7 @@ import { COPY } from "@/lib/constants";
 import { Coin } from "./coin";
 import { DigitField, fieldGlyphs, INVITE_FORMAT, PHONE_FORMAT } from "./digit-field";
 import { HeroSwap } from "./hero-swap";
+import { MemberCard, preloadCard } from "./member-card";
 import { SentenceForm } from "./sentence-form";
 import { SiteNav } from "./site-nav";
 import { StepCopy } from "./step-copy";
@@ -39,6 +40,11 @@ export function Waitlist() {
     if (!done) return;
     (mode === "invite" ? continueInvite : continueRequest).current?.focus({ preventScroll: true });
   }, [done, mode]);
+
+  // Warm up the card's 3D case while the details are filled in.
+  useEffect(() => {
+    if (onDetails) preloadCard();
+  }, [onDetails]);
 
   // Screen-reader status per stage; falls back to the current error.
   const announcement =
@@ -111,6 +117,18 @@ export function Waitlist() {
               onSend={flow.sendDetails}
               invalid={flow.invalidDetail}
               locked={stage !== "details"}
+              handoff={stage === "sent"}
+              carried={["name"]}
+            />
+          </div>
+        )}
+
+        {/* The sentence's values fly onto the card; absolute so it doesn't move the sentence first. */}
+        {stage === "sent" && (
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+            <MemberCard
+              name={flow.details.name.trim()}
+              number={`no. ${String(flow.position).padStart(2, "0")}`}
             />
           </div>
         )}
@@ -172,11 +190,10 @@ export function Waitlist() {
             </TextButton>
           }
         />
-        {/* Details: copy cross-fades to the sent message; the button morphs Send → Sending → Sent. */}
+        {/* Details: the button morphs Send → Sending; the whole block leaves once the card shows. */}
         <StepCopy
-          lines={{ details: mode === "invite" ? COPY.detailsInvite : COPY.detailsRequest, sent: COPY.sent }}
-          active={stage === "sent" ? "sent" : "details"}
-          visible={onDetails}
+          lines={mode === "invite" ? COPY.detailsInvite : COPY.detailsRequest}
+          visible={stage === "details" || stage === "sending"}
           gap="lg"
           action={
             <TextButton

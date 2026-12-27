@@ -15,6 +15,8 @@
   /* Design uses "Die Grotesk C" Medium — swap --font-display-src in layout.tsx once licensed files are available. */
   --font-display: var(--font-display-src), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-display);
+  --font-card: var(--font-card-src), ui-serif, Georgia, serif;
+  --color-paper: #ebe8e1;
   --text-body-1: 24px;
   --text-body-1--line-height: 1;
   --text-body-2: 16px;

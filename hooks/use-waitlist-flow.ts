@@ -106,9 +106,7 @@ function reducer(state: State, action: Action): State {
       };
     case "detail": {
       if (state.stage !== "details") return state;
-      // Phone keeps a space for each missing digit so the sentence's 3-3-3 boxes hold their own digits.
-      const value =
-        action.key === "phone" ? action.value.replace(/[^\d ]/g, "").slice(0, DIGITS).trimEnd() : action.value;
+      const value = action.key === "phone" ? action.value.replace(/\D/g, "").slice(0, DIGITS) : action.value;
       return { ...state, error: "", details: { ...state.details, [action.key]: value } };
     }
     case "send":
