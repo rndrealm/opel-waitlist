@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Spinner } from "@/components/ui/spinner";
 import { TextButton } from "@/components/ui/text-button";
 import { TextMorph } from "@/components/ui/text-morph";
 import { useWaitlistFlow, type Mode } from "@/hooks/use-waitlist-flow";
@@ -116,19 +115,19 @@ export function Waitlist() {
           </div>
         )}
 
-        {/* Line under the hero: "Continue" once complete, errors, then the "number in line" label. */}
+        {/* Line under the hero: "Continue" once complete (morphs to "Continuing"), errors, then the "number in line" label. */}
         <div className="absolute top-full left-1/2 mt-2 flex -translate-x-1/2 flex-col items-center gap-3 whitespace-nowrap">
-          {((stage === "entering" && flow.complete) || flow.loading) && (
-            <div className="relative animate-fade-in text-neutral-950">
-              {/* Hidden, not removed, while loading: it holds the space the spinner sits in. */}
-              <TextButton type="submit" form="waitlist" className={flow.loading ? "invisible" : ""}>
-                Continue
+          {((stage === "entering" && flow.complete) || stage === "checking" || stage === "revealing") && (
+            <div className="animate-fade-in">
+              {/* Stays mounted while the result is revealed so it can fade out. */}
+              <TextButton
+                type="submit"
+                form="waitlist"
+                disabled={stage !== "entering"}
+                className={`transition duration-300 ease-out ${stage === "revealing" ? "opacity-0 blur-[3px]" : ""}`}
+              >
+                <TextMorph text={stage === "entering" ? "Continue" : "Continuing"} />
               </TextButton>
-              {flow.loading && (
-                <span className="absolute inset-0 grid place-items-center">
-                  <Spinner />
-                </span>
-              )}
             </div>
           )}
           {/* Visible error text (the status region announces it). */}

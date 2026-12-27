@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useReducer, useRef } from "react";
 import { DIGITS, ERRORS } from "@/lib/constants";
 import {
   DETAIL_VALID,
@@ -119,10 +119,10 @@ function reducer(state: State, action: Action): State {
 }
 
 /**
- * How long the invite step shows its loading spinner, at minimum (a slower server extends it).
- * Set to 0 to remove the loading state: no spinner and no added wait.
+ * Minimum time the invite step spends checking, so the button's "Continuing" morph can finish
+ * (a slower server extends it). Set to 0 for no added wait.
  */
-const INVITE_LOADING_MS: number = 1500;
+const INVITE_LOADING_MS = 1500;
 
 const API = { invite: redeemInvite, request: requestInvite };
 
@@ -177,8 +177,6 @@ export function useWaitlistFlow() {
 
   return {
     ...state,
-    /** Show the spinner in place of the invite step's Continue button. */
-    loading: INVITE_LOADING_MS > 0 && state.mode === "invite" && state.stage === "checking",
     complete: state.value.length === DIGITS,
     detailKeys,
     /** First detail that isn't valid yet, or null when the sentence is complete. */
