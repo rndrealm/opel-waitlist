@@ -1,11 +1,21 @@
 "use client";
 
 import { Canvas, useFrame, useLoader, useThree, type RootState } from "@react-three/fiber";
-import { Component, Suspense, useEffect, useRef, type ReactNode } from "react";
+import {
+  Component,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   Color,
   DoubleSide,
-  type Group,
+  Group,
   Mesh,
   MeshBasicMaterial,
   NeutralToneMapping,
@@ -13,14 +23,17 @@ import {
   PlaneGeometry,
   PMREMGenerator,
   Scene,
+  TextureLoader,
+  Vector3,
 } from "three";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { introPlaying, revealPage } from "@/lib/intro";
+import { CASE, CaseModel, PACK, poseBud, poseCase, reflect, smooth } from "./case-model";
 
 const COIN_PX = 98;
-/** Centre of the coin from the top of the page, matching the image: 77px + 98px / 2. */
-const HOME_Y = 126;
+/** Middle of the coin, and of the bud it becomes, from the top of the page. Matches the still images in coin.tsx. */
+const homeCentre = (pageHeight: number) => Math.min(140, pageHeight * 0.18);
 /** The model has a radius of 1, so this many world units make one CSS pixel. */
 const PX = 2 / COIN_PX;
 
@@ -36,17 +49,71 @@ const REST = { pitch: -0.1, yaw: 0.58 };
 const TURN_STOPS = [0, 35, 65, 95, 155, 185, 212, 240, 270, 360];
 /** Lower damping = more wobble. */
 const SPRING = { stiffness: 120, damping: 15 };
-const TOSS = { seconds: 1, px: 190, turns: 4, scale: 0.6 };
+/**
+ * Complete code: in the header, the coin becomes the bud, `px` tall (at most `share` of the page).
+ * Matches the still image in coin.tsx.
+ */
+const REWARD = { seconds: 1.9, px: 160, share: 0.2 };
 
 /**
- * Page intro. `fill` is the starting size relative to the shorter side of the screen
+ * Page intro: the coin flies in, then from `merge` on it becomes the speaker of the bud. `fill` is the starting size relative to the shorter side of the screen
  * (under 1 keeps the whole coin visible),
  * `hold` the beat before it moves, `reveal` when the page starts to appear (seconds).
  */
-const INTRO = { seconds: 1.7, hold: 0.2, reveal: 1.15, fill: 0.85, turns: 1, skipSpeed: 4 };
+const INTRO = {
+  seconds: 3.6,
+  hold: 0.2,
+  spin: 1.2,
+  travel: 3.6,
+  merge: 0.95,
+  reveal: 2.8,
+  fill: 0.85,
+  turns: 1,
+  skipSpeed: 4,
+};
 
-type Props = { digits: number; tossed: boolean; /** Called once the coin can be drawn; returns whether to play the intro. */
-  onReady: (introMs: number) => boolean };
+/**
+ * The left earbud, in metres. `grille` is the centre of the speaker, the circle the coin turns into:
+ * the bud is scaled so that circle is exactly the size of the coin.
+ */
+const BUD = { grille: new Vector3(0, 0.007455, 0.0102), radius: 0.003463, top: 0.013894, height: 0.02774, yaw: 0.5 };
+const BUD_SCALE = 1 / BUD.radius;
+/** Puts the centre of the speaker at the centre of the coin. */
+const BUD_OFFSET = BUD.grille.clone().multiplyScalar(-BUD_SCALE);
+/** The speaker is the other side of the coin. How far the coin settles into the bud as it flips over. */
+const SPEAKER_PARTS = ["speaker_grille_L", "speaker_backing_L"];
+const FLIP_DEPTH = -0.19;
+/** Turning point, in coin radii: the middle of the bud, so it stays centred as it turns. */
+const BUD_PIVOT_Z = -0.0055 * BUD_SCALE;
+
+/** Enter: the coin leaves the bud (`release`, a share of the time), then flies to the header with a full turn. */
+const DOCK = { seconds: 1.7, release: 0.6, fly: 0.35, turns: 1 };
+
+/**
+ * Sent: the buds go into their case in the middle of the page (`centre`, a share of its height). `px` is the
+ * width of the case, at most `wide` / `tall` of the page. The camera steps back, as the case is much bigger than a coin.
+ */
+const STAGE = { px: 440, wide: 0.8, tall: 0.5, centre: 0.47, camera: 90, rewind: 5 };
+
+const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
+/** Smooth 0 → 1 as `x` goes from `a` to `b`. */
+const ease = (x: number, a = 0, b = 1) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
+
+type Props = {
+  digits: number;
+  /** The code is complete: turn the coin into the bud. */
+  rewarded: boolean;
+  /** The details are sent: put the buds in their case. */
+  packed: boolean;
+  landing: boolean;
+  /** Element the bud fills while `landing`. */
+  landingSlot: RefObject<HTMLElement | null>;
+  /** Called once the coin can be drawn; returns whether to play the intro. */
+  onReady: (introMs: number) => boolean;
+};
 
 export default function CoinModel(props: Props) {
   return (
@@ -68,20 +135,38 @@ export default function CoinModel(props: Props) {
   );
 }
 
-function Dime({ digits, tossed, onReady }: Props) {
+function Dime({ digits, rewarded, packed, landing, landingSlot, onReady }: Props) {
   const { scene } = useLoader(GLTFLoader, "/dime.glb", (loader) => {
     loader.setMeshoptDecoder(MeshoptDecoder);
   });
+  const { body, speaker, twin } = useBud();
   const invalidate = useThree((state) => state.invalidate);
-  const toss = useRef<Group>(null);
+  // Load the case while the details are filled in, then keep it: a restart plays the scene backwards.
+  const [caseWanted, setCaseWanted] = useState(rewarded);
+  if (rewarded && !caseWanted) setCaseWanted(true);
+  const unit = useRef<Group>(null);
+  const budRef = useRef<Group>(null);
+  const flip = useRef<Group>(null);
+  const speakerRef = useRef<Group>(null);
   const pose = useRef<Group>(null);
-  const motion = useRef({ angle: 0, velocity: 0, toss: 0, frames: 0, intro: INTRO.seconds, skipped: false });
+  const twinRef = useRef<Group>(null);
+  const box = useRef<Group>(null);
+  const motion = useRef({
+    angle: 0,
+    velocity: 0,
+    reward: rewarded ? 1 : 0,
+    frames: 0,
+    intro: INTRO.seconds,
+    skipped: false,
+    dock: landing ? 0 : 1,
+    pack: 0,
+  });
 
   // Wake the render loop whenever there is something new to animate.
-  useEffect(() => invalidate(), [invalidate, digits, tossed]);
+  useEffect(() => invalidate(), [invalidate, digits, rewarded, packed, landing]);
 
-  useFrame(({ camera, size }, delta) => {
-    if (!toss.current || !pose.current) return;
+  useFrame(({ camera, size, gl }, delta) => {
+    if (!pose.current || !unit.current || !budRef.current || !flip.current || !speakerRef.current) return;
     const m = motion.current;
     // Clamp: the first frame after a pause reports the whole pause as its delta.
     const dt = Math.min(delta, 1 / 30);
@@ -95,20 +180,90 @@ function Dime({ digits, tossed, onReady }: Props) {
       m.intro = Math.min(m.intro + dt * (m.skipped ? INTRO.skipSpeed : 1), INTRO.seconds);
       if (m.intro >= INTRO.reveal) revealPage();
     }
-    const t = m.intro / INTRO.seconds;
-    const move = Math.max(0, (m.intro - INTRO.hold) / (INTRO.seconds - INTRO.hold));
+    const t = Math.min(m.intro / INTRO.spin, 1);
+    const move = Math.max(0, (Math.min(m.intro, INTRO.travel) - INTRO.hold) / (INTRO.travel - INTRO.hold));
     const arrived = 1 - (1 - move * move) ** 3; // gentle start, long settle
     const spin = (1 - t * t * (3 - 2 * t)) * INTRO.turns * Math.PI * 2;
     const fill = (Math.min(size.width, size.height) * INTRO.fill) / COIN_PX;
+
+    // Where the coin lives right now: the landing slot, the header, or on its way between them.
+    m.dock = Math.min(Math.max(m.dock + (landing ? -dt : dt) / DOCK.seconds, 0), 1);
+    const docking = m.dock !== (landing ? 0 : 1);
+    const docked = ease(m.dock, DOCK.fly);
+
+    // On the way back to the landing screen the bud stays whole, then hands over to the landing one.
+    if (m.dock === 0) m.reward = 0;
+    else if (!landing) m.reward = clamp01(m.reward + (rewarded ? dt : -dt) / REWARD.seconds);
+    const rewarding = !landing && m.reward !== (rewarded ? 1 : 0);
+    const reward = ease(m.reward, 0, 0.7);
+    const budPx = Math.min(REWARD.px, size.height * REWARD.share);
+    // The speaker sits above the middle of the bud: move up by that much so the bud ends up centred.
+    const headerY = homeCentre(size.height) - (0.5 - (BUD.top - BUD.grille.y) / BUD.height) * budPx * reward;
+    const headerScale = 1 + ((2 * BUD.radius * budPx) / BUD.height / COIN_PX - 1) * reward;
+
+    let homeY = headerY;
+    let homeScale = headerScale;
+    if (docked < 1 && landingSlot.current) {
+      const slot = landingSlot.current.getBoundingClientRect();
+      const perMetre = slot.height / BUD.height;
+      const slotY = slot.top - gl.domElement.getBoundingClientRect().top + (BUD.top - BUD.grille.y) * perMetre;
+      const slotScale = (2 * BUD.radius * perMetre) / COIN_PX;
+      homeY = slotY + (headerY - slotY) * docked;
+      homeScale = slotScale + (headerScale - slotScale) * docked;
+    }
+
+    // How far the coin has become the bud: the bud grows out from behind it, the coin
+    // flips over in its socket to show the speaker, then the whole bud turns to its resting angle.
+    const merged = Math.max(
+      Math.min(clamp01((m.intro - INTRO.merge) / (INTRO.seconds - INTRO.merge)), 1 - m.dock / DOCK.release),
+      clamp01((m.reward - 0.15) / 0.85),
+    );
+    const grown = ease(merged, 0, 0.36);
+    const flipped = ease(merged, 0.34, 0.72);
+    const budYaw = ease(merged, 0.62, 1) * BUD.yaw;
+    flip.current.rotation.y = flipped * Math.PI;
+    flip.current.position.z = flipped * FLIP_DEPTH;
+    speakerRef.current.visible = flipped > 0;
+    budRef.current.visible = grown > 0;
+    budRef.current.scale.setScalar(Math.max(grown, 0.001));
+    // Kept behind the coin until it is big enough to show around it.
+    budRef.current.position.z = -0.5 * (1 - grown);
+    unit.current.rotation.set(0, budYaw, 0);
+    unit.current.position.set(-Math.sin(budYaw) * BUD_PIVOT_Z, 0, (1 - Math.cos(budYaw)) * BUD_PIVOT_Z);
+    // In the bud the coin faces straight ahead; in the header it rests at an angle.
+    const coinFront = Math.max(docked * (1 - ease(m.reward, 0, 0.3)), 1 - ease(m.intro, INTRO.hold, INTRO.spin));
+    const dockSpin = ease(m.dock, DOCK.release - 0.05) * DOCK.turns * Math.PI * 2;
+
+    // Into the case. Waits for the case to load; plays back quickly when the flow is restarted.
+    if (packed && box.current) m.pack = Math.min(m.pack + dt, PACK.seconds);
+    else if (!packed) m.pack = Math.max(m.pack - dt * STAGE.rewind, 0);
+    const packing = m.pack !== (packed ? PACK.seconds : 0) && box.current !== null;
+    const staged = smooth(m.pack, PACK.travel);
+    const casePx = Math.min(STAGE.px, size.width * STAGE.wide, size.height * STAGE.tall);
+    const stageScale = (casePx / (CASE.width * BUD_SCALE)) * PX;
+    if (twinRef.current) {
+      twinRef.current.visible = m.pack > PACK.pair[0];
+      twinRef.current.scale.setScalar(Math.max(smooth(m.pack, [PACK.pair[0], PACK.pair[0] + 0.5]), 0.001));
+      twinRef.current.position.copy(unit.current.position).setZ(unit.current.position.z - 6);
+      twinRef.current.quaternion.copy(unit.current.quaternion);
+    }
+    if (box.current) {
+      poseCase(box.current, m.pack, BUD_SCALE);
+      if (m.pack > 0) {
+        poseBud(unit.current, box.current, m.pack, BUD_SCALE, BUD.grille, "left");
+        if (twinRef.current) poseBud(twinRef.current, box.current, m.pack, BUD_SCALE, BUD.grille, "right");
+      }
+    }
+
     frameCoin(camera as PerspectiveCamera, size, {
-      scale: fill ** (1 - arrived),
-      y: size.height / 2 + (HOME_Y - size.height / 2) * arrived,
+      scale: homeScale * (fill / homeScale) ** (1 - arrived) * (stageScale / homeScale) ** staged,
+      y: size.height / 2 + (homeY + (size.height * STAGE.centre - homeY) * staged - size.height / 2) * arrived,
+      distance: CAMERA_Z * (STAGE.camera / CAMERA_Z) ** staged,
     });
 
     const target = (-TURN_STOPS[digits] * Math.PI) / 180;
-    const returning = !tossed && m.toss > 0;
-    if (returning) {
-      // Back from a toss: start at rest instead of unwinding the last code.
+    // Hidden inside the bud: go straight to the new angle instead of unwinding the last code.
+    if (!pose.current.visible) {
       m.angle = target;
       m.velocity = 0;
     }
@@ -119,26 +274,64 @@ function Dime({ digits, tossed, onReady }: Props) {
       m.angle = target;
       m.velocity = 0;
     }
-    pose.current.rotation.set(REST.pitch, REST.yaw + m.angle + spin, 0);
+    pose.current.rotation.set(REST.pitch * coinFront, REST.yaw * coinFront + m.angle + spin + dockSpin, 0);
+    pose.current.visible = flipped < 1;
 
-    m.toss = tossed ? Math.min(m.toss + dt / TOSS.seconds, 1) : 0;
-    const p = m.toss;
-    const eased = p * p * (3 - 2 * p);
-    toss.current.position.y = eased * TOSS.px * PX;
-    toss.current.rotation.x = -eased * TOSS.turns * Math.PI * 2;
-    toss.current.scale.setScalar(1 - eased * (1 - TOSS.scale));
-    toss.current.visible = p < 1;
-
-    if (m.frames < 2 || m.intro < INTRO.seconds || turning || (tossed && p < 1)) invalidate();
+    if (m.frames < 2 || m.intro < INTRO.seconds || docking || rewarding || packing || turning) invalidate();
   });
 
   return (
-    <group ref={toss}>
-      <group ref={pose}>
-        <primitive object={scene} />
+    <>
+      <group ref={unit}>
+        <group ref={budRef}>
+          <primitive object={body} scale={BUD_SCALE} position={BUD_OFFSET} />
+        </group>
+        <group ref={flip}>
+          <group ref={speakerRef} rotation-y={Math.PI} position-z={FLIP_DEPTH}>
+            <primitive object={speaker} scale={BUD_SCALE} position={BUD_OFFSET} />
+          </group>
+          <group ref={pose}>
+            <primitive object={scene} />
+          </group>
+        </group>
       </group>
-    </group>
+      <group ref={twinRef} visible={false}>
+        <group scale-x={-1}>
+          <primitive object={twin} scale={BUD_SCALE} position={BUD_OFFSET} />
+        </group>
+      </group>
+      {/* Fetched while the details are filled in, so it is there by the time they are sent. */}
+      {caseWanted && (
+        <Suspense fallback={null}>
+          <CaseModel box={box} onLoad={invalidate} />
+        </Suspense>
+      )}
+    </>
   );
+}
+
+/**
+ * The bud in two pieces: the body, and the speaker that rides on the back of the coin. `twin` is a whole one, for the other ear.
+ * It has its own studio, as polished steel needs different reflections than the coin.
+ */
+function useBud() {
+  const { scene } = useLoader(GLTFLoader, "/dime-bud.glb", (loader) => {
+    loader.setMeshoptDecoder(MeshoptDecoder);
+  });
+  const studio = useLoader(TextureLoader, "/bud-studio.webp");
+  const gl = useThree((state) => state.gl);
+
+  useLayoutEffect(() => reflect(gl, studio, scene), [gl, scene, studio]);
+
+  return useMemo(() => {
+    const body = scene.clone();
+    const speaker = new Group();
+    for (const name of SPEAKER_PARTS) {
+      const part = body.getObjectByName(name);
+      if (part) speaker.add(part);
+    }
+    return { body, speaker, twin: scene.clone() };
+  }, [scene]);
 }
 
 /**
@@ -148,9 +341,10 @@ function Dime({ digits, tossed, onReady }: Props) {
 function frameCoin(
   camera: PerspectiveCamera,
   { width, height }: { width: number; height: number },
-  { scale, y }: { scale: number; y: number },
+  { scale, y, distance }: { scale: number; y: number; distance: number },
 ) {
-  camera.fov = (Math.atan((height * PX) / 2 / CAMERA_Z) * 360) / Math.PI;
+  camera.position.z = distance;
+  camera.fov = (Math.atan((height * PX) / 2 / distance) * 360) / Math.PI;
   camera.zoom = scale;
   camera.setViewOffset(width, height, 0, height / 2 - y, width, height);
 }
