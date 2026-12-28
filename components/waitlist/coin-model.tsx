@@ -1,17 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useLoader, useThree, type RootState } from "@react-three/fiber";
-import {
-  Component,
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Color,
   DoubleSide,
@@ -28,32 +18,22 @@ import {
 } from "three";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import type { NumberDials } from "@/hooks/use-number-dials";
+import { DIGITS } from "@/lib/constants";
 import { introPlaying, revealPage } from "@/lib/intro";
-import { CASE, CaseModel, PACK, poseBud, poseCase, reflect, smooth } from "./case-model";
+import { CASE, CaseModel, glide, PACK, poseBud, poseCase, reflect } from "./case-model";
 
 const COIN_PX = 98;
-/** Middle of the coin, and of the bud it becomes, from the top of the page. Matches the still images in coin.tsx. */
-const homeCentre = (pageHeight: number) => Math.min(140, pageHeight * 0.18);
+/** Middle of the bud from the top of the page, and its height (at most `share` of the page). Matches the still image in coin.tsx. */
+const homeCentre = (pageHeight: number) => Math.min(153, pageHeight * 0.21);
+const HOME = { px: 115, share: 0.16 };
 /** The model has a radius of 1, so this many world units make one CSS pixel. */
 const PX = 2 / COIN_PX;
 
 const CAMERA_Z = 11.6;
 
-/** Resting pose, matched to dime.png so the swap from image to model is not noticeable. */
+/** How the coin sits in the intro before it straightens up. */
 const REST = { pitch: -0.1, yaw: 0.58 };
-
-/**
- * How far the coin has turned, in degrees, after each digit: a full code is one full
- * turn. Steps are uneven so the coin never stops edge-on, where it is only a sliver.
- */
-const TURN_STOPS = [0, 35, 65, 95, 155, 185, 212, 240, 270, 360];
-/** Lower damping = more wobble. */
-const SPRING = { stiffness: 120, damping: 15 };
-/**
- * Complete code: in the header, the coin becomes the bud, `px` tall (at most `share` of the page).
- * Matches the still image in coin.tsx.
- */
-const REWARD = { seconds: 1.9, px: 160, share: 0.2 };
 
 /**
  * Page intro: the coin flies in, then from `merge` on it becomes the speaker of the bud. `fill` is the starting size relative to the shorter side of the screen
@@ -86,14 +66,11 @@ const FLIP_DEPTH = -0.19;
 /** Turning point, in coin radii: the middle of the bud, so it stays centred as it turns. */
 const BUD_PIVOT_Z = -0.0055 * BUD_SCALE;
 
-/** Enter: the coin leaves the bud (`release`, a share of the time), then flies to the header with a full turn. */
-const DOCK = { seconds: 1.7, release: 0.6, fly: 0.35, turns: 1 };
-
 /**
  * Sent: the buds go into their case in the middle of the page (`centre`, a share of its height). `px` is the
  * width of the case, at most `wide` / `tall` of the page. The camera steps back, as the case is much bigger than a coin.
  */
-const STAGE = { px: 440, wide: 0.8, tall: 0.5, centre: 0.47, camera: 90, rewind: 5 };
+const STAGE = { px: 440, wide: 0.8, tall: 0.5, centre: 0.47, camera: 90, rewind: 9 };
 
 const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
 /** Smooth 0 → 1 as `x` goes from `a` to `b`. */
@@ -104,13 +81,12 @@ const ease = (x: number, a = 0, b = 1) => {
 
 type Props = {
   digits: number;
-  /** The code is complete: turn the coin into the bud. */
+  /** The code is complete: get the case ready. */
   rewarded: boolean;
   /** The details are sent: put the buds in their case. */
   packed: boolean;
-  landing: boolean;
-  /** Element the bud fills while `landing`. */
-  landingSlot: RefObject<HTMLElement | null>;
+  /** Whole turns of the bud over a full code, and the spring it turns on. */
+  turn: NumberDials["bud"];
   /** Called once the coin can be drawn; returns whether to play the intro. */
   onReady: (introMs: number) => boolean;
 };
@@ -135,7 +111,7 @@ export default function CoinModel(props: Props) {
   );
 }
 
-function Dime({ digits, rewarded, packed, landing, landingSlot, onReady }: Props) {
+function Dime({ digits, rewarded, packed, turn, onReady }: Props) {
   const { scene } = useLoader(GLTFLoader, "/dime.glb", (loader) => {
     loader.setMeshoptDecoder(MeshoptDecoder);
   });
@@ -154,18 +130,16 @@ function Dime({ digits, rewarded, packed, landing, landingSlot, onReady }: Props
   const motion = useRef({
     angle: 0,
     velocity: 0,
-    reward: rewarded ? 1 : 0,
     frames: 0,
     intro: INTRO.seconds,
     skipped: false,
-    dock: landing ? 0 : 1,
     pack: 0,
   });
 
   // Wake the render loop whenever there is something new to animate.
-  useEffect(() => invalidate(), [invalidate, digits, rewarded, packed, landing]);
+  useEffect(() => invalidate(), [invalidate, digits, rewarded, packed, turn]);
 
-  useFrame(({ camera, size, gl }, delta) => {
+  useFrame(({ camera, size }, delta) => {
     if (!pose.current || !unit.current || !budRef.current || !flip.current || !speakerRef.current) return;
     const m = motion.current;
     // Clamp: the first frame after a pause reports the whole pause as its delta.
@@ -186,41 +160,29 @@ function Dime({ digits, rewarded, packed, landing, landingSlot, onReady }: Props
     const spin = (1 - t * t * (3 - 2 * t)) * INTRO.turns * Math.PI * 2;
     const fill = (Math.min(size.width, size.height) * INTRO.fill) / COIN_PX;
 
-    // Where the coin lives right now: the landing slot, the header, or on its way between them.
-    m.dock = Math.min(Math.max(m.dock + (landing ? -dt : dt) / DOCK.seconds, 0), 1);
-    const docking = m.dock !== (landing ? 0 : 1);
-    const docked = ease(m.dock, DOCK.fly);
+    // The speaker, which the scene is built around, sits above the middle of the bud: move up so the bud ends up centred.
+    const budPx = Math.min(HOME.px, size.height * HOME.share);
+    const homeY = homeCentre(size.height) - (0.5 - (BUD.top - BUD.grille.y) / BUD.height) * budPx;
+    const homeScale = (2 * BUD.radius * budPx) / BUD.height / COIN_PX;
 
-    // On the way back to the landing screen the bud stays whole, then hands over to the landing one.
-    if (m.dock === 0) m.reward = 0;
-    else if (!landing) m.reward = clamp01(m.reward + (rewarded ? dt : -dt) / REWARD.seconds);
-    const rewarding = !landing && m.reward !== (rewarded ? 1 : 0);
-    const reward = ease(m.reward, 0, 0.7);
-    const budPx = Math.min(REWARD.px, size.height * REWARD.share);
-    // The speaker sits above the middle of the bud: move up by that much so the bud ends up centred.
-    const headerY = homeCentre(size.height) - (0.5 - (BUD.top - BUD.grille.y) / BUD.height) * budPx * reward;
-    const headerScale = 1 + ((2 * BUD.radius * budPx) / BUD.height / COIN_PX - 1) * reward;
-
-    let homeY = headerY;
-    let homeScale = headerScale;
-    if (docked < 1 && landingSlot.current) {
-      const slot = landingSlot.current.getBoundingClientRect();
-      const perMetre = slot.height / BUD.height;
-      const slotY = slot.top - gl.domElement.getBoundingClientRect().top + (BUD.top - BUD.grille.y) * perMetre;
-      const slotScale = (2 * BUD.radius * perMetre) / COIN_PX;
-      homeY = slotY + (headerY - slotY) * docked;
-      homeScale = slotScale + (headerScale - slotScale) * docked;
+    // Each digit turns the bud a step, with a little wobble.
+    const target = (-digits / DIGITS) * turn.turns * Math.PI * 2;
+    // Emptied: take the short way back instead of unwinding the whole code.
+    if (digits === 0) m.angle = Math.atan2(Math.sin(m.angle), Math.cos(m.angle));
+    m.velocity += ((target - m.angle) * turn.stiffness - m.velocity * turn.damping) * dt;
+    m.angle += m.velocity * dt;
+    const turning = Math.abs(target - m.angle) > 0.001 || Math.abs(m.velocity) > 0.001;
+    if (!turning) {
+      m.angle = target;
+      m.velocity = 0;
     }
 
     // How far the coin has become the bud: the bud grows out from behind it, the coin
     // flips over in its socket to show the speaker, then the whole bud turns to its resting angle.
-    const merged = Math.max(
-      Math.min(clamp01((m.intro - INTRO.merge) / (INTRO.seconds - INTRO.merge)), 1 - m.dock / DOCK.release),
-      clamp01((m.reward - 0.15) / 0.85),
-    );
+    const merged = clamp01((m.intro - INTRO.merge) / (INTRO.seconds - INTRO.merge));
     const grown = ease(merged, 0, 0.36);
     const flipped = ease(merged, 0.34, 0.72);
-    const budYaw = ease(merged, 0.62, 1) * BUD.yaw;
+    const budYaw = ease(merged, 0.62, 1) * BUD.yaw + m.angle;
     flip.current.rotation.y = flipped * Math.PI;
     flip.current.position.z = flipped * FLIP_DEPTH;
     speakerRef.current.visible = flipped > 0;
@@ -230,22 +192,19 @@ function Dime({ digits, rewarded, packed, landing, landingSlot, onReady }: Props
     budRef.current.position.z = -0.5 * (1 - grown);
     unit.current.rotation.set(0, budYaw, 0);
     unit.current.position.set(-Math.sin(budYaw) * BUD_PIVOT_Z, 0, (1 - Math.cos(budYaw)) * BUD_PIVOT_Z);
-    // In the bud the coin faces straight ahead; in the header it rests at an angle.
-    const coinFront = Math.max(docked * (1 - ease(m.reward, 0, 0.3)), 1 - ease(m.intro, INTRO.hold, INTRO.spin));
-    const dockSpin = ease(m.dock, DOCK.release - 0.05) * DOCK.turns * Math.PI * 2;
-
     // Into the case. Waits for the case to load; plays back quickly when the flow is restarted.
     if (packed && box.current) m.pack = Math.min(m.pack + dt, PACK.seconds);
     else if (!packed) m.pack = Math.max(m.pack - dt * STAGE.rewind, 0);
     const packing = m.pack !== (packed ? PACK.seconds : 0) && box.current !== null;
-    const staged = smooth(m.pack, PACK.travel);
+    const staged = glide(m.pack, PACK.travel);
     const casePx = Math.min(STAGE.px, size.width * STAGE.wide, size.height * STAGE.tall);
     const stageScale = (casePx / (CASE.width * BUD_SCALE)) * PX;
     if (twinRef.current) {
       twinRef.current.visible = m.pack > PACK.pair[0];
-      twinRef.current.scale.setScalar(Math.max(smooth(m.pack, [PACK.pair[0], PACK.pair[0] + 0.5]), 0.001));
       twinRef.current.position.copy(unit.current.position).setZ(unit.current.position.z - 6);
-      twinRef.current.quaternion.copy(unit.current.quaternion);
+      // The mirror image of the first, so it stays hidden behind it.
+      const { x, y, z, w } = unit.current.quaternion;
+      twinRef.current.quaternion.set(x, -y, -z, w);
     }
     if (box.current) {
       poseCase(box.current, m.pack, BUD_SCALE);
@@ -261,23 +220,12 @@ function Dime({ digits, rewarded, packed, landing, landingSlot, onReady }: Props
       distance: CAMERA_Z * (STAGE.camera / CAMERA_Z) ** staged,
     });
 
-    const target = (-TURN_STOPS[digits] * Math.PI) / 180;
-    // Hidden inside the bud: go straight to the new angle instead of unwinding the last code.
-    if (!pose.current.visible) {
-      m.angle = target;
-      m.velocity = 0;
-    }
-    m.velocity += ((target - m.angle) * SPRING.stiffness - m.velocity * SPRING.damping) * dt;
-    m.angle += m.velocity * dt;
-    const turning = Math.abs(target - m.angle) > 0.001 || Math.abs(m.velocity) > 0.001;
-    if (!turning) {
-      m.angle = target;
-      m.velocity = 0;
-    }
-    pose.current.rotation.set(REST.pitch * coinFront, REST.yaw * coinFront + m.angle + spin + dockSpin, 0);
+    // The coin straightens up as it flies in, then hides behind the speaker.
+    const tilt = ease(m.intro, INTRO.hold, INTRO.spin);
+    pose.current.rotation.set(REST.pitch * (1 - tilt), REST.yaw * (1 - tilt) + spin, 0);
     pose.current.visible = flipped < 1;
 
-    if (m.frames < 2 || m.intro < INTRO.seconds || docking || rewarding || packing || turning) invalidate();
+    if (m.frames < 2 || m.intro < INTRO.seconds || packing || turning) invalidate();
   });
 
   return (

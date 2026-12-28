@@ -1,32 +1,32 @@
 import type { ReactNode } from "react";
 
+type Copy = { title: string; line: string };
+
 type Props = {
   id?: string;
-  /** One set of lines, or several keyed sets that cross-fade as `active` changes. */
-  lines: string[] | Record<string, string[]>;
-  active?: string;
+  /** Keyed copy that cross-fades as `active` changes. */
+  copy: Record<string, Copy>;
+  active: string;
   visible: boolean;
   action: ReactNode;
+  /** Nothing left to do: the action leaves and the copy shown now sits in its place. */
+  final?: boolean;
 };
 
-/**
- * Bottom-anchored copy + action for one step. Several can share one grid cell
- * and cross-fade: lines stagger in with a blur, then the action. With keyed
- * `lines`, the copy cross-fades in place while the action stays put.
- */
-export function StepCopy({ id, lines, active, visible, action }: Props) {
-  const sets = Array.isArray(lines) ? { default: lines } : lines;
-  const current = Array.isArray(lines) ? "default" : active;
-  const longest = Math.max(...Object.values(sets).map((set) => set.length));
+/** ms: a beat for the last step to clear, then between lines. */
+const ENTER_AT = 120;
+const STAGGER = 50;
 
+/**
+ * Bottom-anchored title, line and action for one step. Several can share one grid cell and
+ * cross-fade: the lines stagger in with a blur, then the action, which stays put as the copy changes.
+ */
+export function StepCopy({ id, copy, active, visible, action, final = false }: Props) {
   return (
-    <div
-      inert={!visible}
-      className="col-start-1 row-start-1 flex flex-col items-center gap-[min(28px,4svh)] self-end"
-    >
-      <div className="grid text-body-2 font-bold lowercase text-black">
-        {Object.entries(sets).map(([key, set]) => {
-          const shown = visible && key === current;
+    <div inert={!visible} className="col-start-1 row-start-1 flex flex-col items-center gap-[min(28px,4svh)] self-end">
+      <div className="grid">
+        {Object.entries(copy).map(([key, { title, line }]) => {
+          const shown = visible && key === active;
           return (
             <p
               key={key}
@@ -34,20 +34,19 @@ export function StepCopy({ id, lines, active, visible, action }: Props) {
               // Focusable from script only, so a step can hand focus to its copy.
               tabIndex={shown && id ? -1 : undefined}
               aria-hidden={!shown}
-              className="col-start-1 row-start-1 self-end outline-none"
+              className={`col-start-1 row-start-1 self-end outline-none ${shown ? "" : "pointer-events-none"} ${final && shown ? "translate-y-[calc(min(28px,4svh)+2.75rem)]" : ""}`}
             >
-              {set.map((line, i) => (
+              {[
+                { text: title, style: "text-display text-ink" },
+                { text: line, style: "mt-1 text-lead text-muted" },
+              ].map(({ text, style }, i) => (
                 <span
-                  key={line}
-                  className="block text-balance transition duration-500 ease-out"
-                  style={{
-                    opacity: shown ? 1 : 0,
-                    filter: shown ? "blur(0)" : "blur(6px)",
-                    transform: shown ? "translateY(0)" : "translateY(8px)",
-                    transitionDelay: `${shown ? 100 + i * 90 : i * 40}ms`,
-                  }}
+                  key={i}
+                  className={`block text-balance ${style} transition ease-out ${shown ? "duration-500" : "translate-y-1.5 leave"}`}
+                  // Lines follow one another in, and leave together.
+                  style={{ transitionDelay: shown ? `${ENTER_AT + i * STAGGER}ms` : undefined }}
                 >
-                  {line}
+                  {text}{" "}
                 </span>
               ))}
             </p>
@@ -55,8 +54,9 @@ export function StepCopy({ id, lines, active, visible, action }: Props) {
         })}
       </div>
       <div
-        className="transition-opacity duration-500 ease-out"
-        style={{ opacity: visible ? 1 : 0, transitionDelay: `${visible ? 150 + longest * 90 : 0}ms` }}
+        inert={final}
+        className={`transition ease-out ${visible && !final ? "duration-500" : "leave"}`}
+        style={{ transitionDelay: visible && !final ? `${ENTER_AT + 2 * STAGGER}ms` : undefined }}
       >
         {action}
       </div>

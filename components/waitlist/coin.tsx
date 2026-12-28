@@ -2,8 +2,9 @@
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useCallback, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { preload } from "react-dom";
+import type { NumberDials } from "@/hooks/use-number-dials";
 import { startIntro } from "@/lib/intro";
 
 // three.js is heavy: keep it out of the page bundle and load it after hydration.
@@ -24,39 +25,22 @@ const useReducedMotion = () =>
     () => true,
   );
 
-/** Still image of the coin at rest. Size it with a 6:7 box. */
-function CoinStill({ className }: { className: string }) {
-  return (
-    <div className={`relative overflow-hidden ${className}`}>
-      <Image
-        src="/dime.png"
-        alt=""
-        width={398}
-        height={398}
-        loading="eager"
-        className="absolute top-0 left-0 h-full w-[116.67%] max-w-none"
-      />
-    </div>
-  );
-}
-
 type Props = {
   digits: number;
-  /** The code is complete: the coin becomes the bud. */
+  /** The code is complete: get the case ready. */
   rewarded: boolean;
   /** The details are sent: the buds go into their case. */
   packed: boolean;
-  /** On the opening screen the coin is the speaker of the bud in `landingSlot`; after that, it sits in the header. */
-  landing: boolean;
-  landingSlot: RefObject<HTMLElement | null>;
+  /** How the bud turns as digits are entered. */
+  turn: NumberDials["bud"];
 };
 
 /**
- * The dime: turns a little with each digit entered, becomes the bud once `rewarded`.
- * On the first visit it opens the page: full screen, then it becomes the speaker of an earbud.
+ * The bud at the top of the page: turns a step with each digit entered, then goes into its case.
+ * On the first visit a coin opens the page, full screen, and becomes the bud's speaker.
  * Shows a still image until the 3D model is ready, and keeps it for reduced motion or if the model can't load.
  */
-export function Coin({ digits, rewarded, packed, landing, landingSlot }: Props) {
+export function Coin({ digits, rewarded, packed, turn }: Props) {
   const reducedMotion = useReducedMotion();
   const [ready, setReady] = useState(false);
   const onReady = useCallback((introMs: number) => {
@@ -73,32 +57,27 @@ export function Coin({ digits, rewarded, packed, landing, landingSlot }: Props) 
 
   const showModel = ready && !reducedMotion;
   // The image stays until the model has faded in over it, so nothing flickers.
-  const fade =
-    "transition-opacity duration-300 " + (landing ? "opacity-0" : showModel ? "opacity-0 delay-300 duration-0" : "");
+  const fade = showModel ? "opacity-0 delay-300 duration-0" : "duration-300";
 
   return (
     <>
-      <div className={`intro-image absolute inset-x-0 top-0 flex justify-center ${fade}`}>
-        <div
-          className={`absolute top-[min(140px,18svh)] -translate-y-1/2 transition-opacity duration-500 ${rewarded ? "opacity-0" : ""}`}
-        >
-          <CoinStill className="h-[98px] w-[84px]" />
-        </div>
+      <div className={`intro-image absolute inset-x-0 top-0 flex justify-center transition-opacity ${fade}`}>
         <Image
           src="/dime-bud.webp"
           alt=""
           width={432}
           height={432}
-          className={`absolute top-[min(140px,18svh)] h-[min(160px,20svh)] w-auto -translate-y-1/2 transition-opacity duration-500 ${rewarded && !packed ? "" : "opacity-0"}`}
+          loading="eager"
+          className={`absolute top-[min(153px,21svh)] h-[min(115px,16svh)] w-auto -translate-y-1/2 transition-opacity duration-500 ${packed ? "opacity-0" : ""}`}
         />
         {rewarded && (
           <Image
             src="/dime-case.webp"
             alt=""
-            width={831}
-            height={380}
+            width={804}
+            height={339}
             loading="eager"
-            className={`absolute top-[48svh] h-auto w-[min(416px,75vw,47svh)] max-w-none -translate-y-1/2 transition-opacity delay-300 duration-700 ${packed ? "" : "opacity-0"}`}
+            className={`absolute top-[48svh] h-auto w-[min(442px,80vw,50svh)] max-w-none -translate-y-1/2 transition-opacity delay-300 duration-700 ${packed ? "" : "opacity-0"}`}
           />
         )}
       </div>
@@ -106,18 +85,9 @@ export function Coin({ digits, rewarded, packed, landing, landingSlot }: Props) 
       {!reducedMotion && (
         <div
           aria-hidden
-          // Hides the still image on the landing screen.
-          data-coin-live={showModel || undefined}
           className={`pointer-events-none absolute inset-0 transition-opacity duration-300 ${showModel ? "" : "opacity-0"}`}
         >
-          <CoinModel
-            digits={digits}
-            rewarded={rewarded}
-            packed={packed}
-            landing={landing}
-            landingSlot={landingSlot}
-            onReady={onReady}
-          />
+          <CoinModel digits={digits} rewarded={rewarded} packed={packed} turn={turn} onReady={onReady} />
         </div>
       )}
     </>

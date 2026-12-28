@@ -15,19 +15,20 @@ import {
 export type Mode = "invite" | "request";
 
 /**
- * landing    – opening screen, before the form
+ * landing    – opening screen: the invite field, nothing typed yet
  * entering   – typing digits
  * switching  – animating between the invite and request fields
  * checking   – waiting on the server
  * revealing  – accepted; digits animating into the result
- * done       – settled on the result
- * details    – filling in name / email (/ phone) as a sentence
+ * details    – the result, and filling in name / email (/ phone) as a sentence
  * sending    – details sent, waiting on the server
  * sent       – all done
  */
-export type Stage = "landing" | "entering" | "switching" | "checking" | "revealing" | "done" | "details" | "sending" | "sent";
+export type Stage = "landing" | "entering" | "switching" | "checking" | "revealing" | "details" | "sending" | "sent";
 
 type State = {
+  /** Back from the sent screen: the field waits for the case to clear. */
+  restarted: boolean;
   mode: Mode;
   stage: Stage;
   value: string;
@@ -41,7 +42,6 @@ type State = {
 };
 
 type Action =
-  | { type: "enter" }
   | { type: "input"; value: string }
   | { type: "switch"; mode: Mode }
   | { type: "switched" }
@@ -49,7 +49,6 @@ type Action =
   | { type: "reject"; error: string }
   | { type: "accept"; position: number }
   | { type: "revealed" }
-  | { type: "toDetails" }
   | { type: "detail"; key: DetailKey; value: string }
   | { type: "send" }
   | { type: "sent" }
@@ -57,6 +56,7 @@ type Action =
   | { type: "reset" };
 
 const initialState: State = {
+  restarted: false,
   mode: "invite",
   stage: "landing",
   value: "",
@@ -69,18 +69,18 @@ const initialState: State = {
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
-    case "enter":
-      return state.stage === "landing" ? { ...state, stage: "entering" } : state;
     case "input": {
-      if (state.stage !== "entering") return state;
+      if (state.stage !== "entering" && state.stage !== "landing") return state;
       const value = action.value.replace(/\D/g, "").slice(0, DIGITS);
-      return { ...state, value, error: "" };
+      // The first digit leaves the opening screen.
+      return { ...state, value, error: "", stage: value ? "entering" : state.stage };
     }
     case "switch":
-      if (state.stage !== "entering" || state.mode === action.mode) return state;
+      if ((state.stage !== "entering" && state.stage !== "landing") || state.mode === action.mode) return state;
       return {
         ...state,
         mode: action.mode,
+        restarted: false,
         stage: "switching",
         previousValue: state.value,
         value: "",
@@ -95,9 +95,7 @@ function reducer(state: State, action: Action): State {
     case "accept":
       return { ...state, stage: "revealing", position: action.position };
     case "revealed":
-      return state.stage === "revealing" ? { ...state, stage: "done" } : state;
-    case "toDetails":
-      if (state.stage !== "done") return state;
+      if (state.stage !== "revealing") return state;
       // The request path already gave us their phone number.
       return {
         ...state,
@@ -108,7 +106,12 @@ function reducer(state: State, action: Action): State {
       if (state.stage !== "details") return state;
       // Phone keeps a space for each missing digit so the sentence's 3-3-3 boxes hold their own digits.
       const value =
-        action.key === "phone" ? action.value.replace(/[^\d ]/g, "").slice(0, DIGITS).trimEnd() : action.value;
+        action.key === "phone"
+          ? action.value
+              .replace(/[^\d ]/g, "")
+              .slice(0, DIGITS)
+              .trimEnd()
+          : action.value;
       return { ...state, error: "", details: { ...state.details, [action.key]: value } };
     }
     case "send":
@@ -118,12 +121,12 @@ function reducer(state: State, action: Action): State {
     case "sendFailed":
       return { ...state, stage: "details", error: action.error, errorCount: state.errorCount + 1 };
     case "reset":
-      return initialState;
+      return { ...initialState, restarted: state.stage === "sent" };
   }
 }
 
 /**
- * Minimum time the invite step spends checking, so the button's "Continuing" morph can finish
+ * Minimum time the invite step spends checking, so the spinner is seen
  * (a slower server extends it). Set to 0 for no added wait.
  */
 const INVITE_LOADING_MS = 1500;
@@ -168,12 +171,10 @@ export function useWaitlistFlow() {
     dispatch(result.ok ? { type: "sent" } : { type: "sendFailed", error: ERRORS.send });
   }, [state.stage, state.details, invalidDetail]);
 
-  const enter = useCallback(() => dispatch({ type: "enter" }), []);
   const setValue = useCallback((value: string) => dispatch({ type: "input", value }), []);
   const switchMode = useCallback((mode: Mode) => dispatch({ type: "switch", mode }), []);
   const switched = useCallback(() => dispatch({ type: "switched" }), []);
   const revealed = useCallback(() => dispatch({ type: "revealed" }), []);
-  const toDetails = useCallback(() => dispatch({ type: "toDetails" }), []);
   const setDetail = useCallback((key: DetailKey, value: string) => dispatch({ type: "detail", key, value }), []);
   const reset = useCallback(() => {
     requestId.current++;
@@ -186,13 +187,11 @@ export function useWaitlistFlow() {
     detailKeys,
     /** First detail that isn't valid yet, or null when the sentence is complete. */
     invalidDetail,
-    enter,
     setValue,
     submit,
     switchMode,
     switched,
     revealed,
-    toDetails,
     setDetail,
     sendDetails,
     reset,
