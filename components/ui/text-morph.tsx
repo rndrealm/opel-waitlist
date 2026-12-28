@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-const OUT_MS = 450;
-const IN_MS = 450;
-const IN_DELAY_MS = 120;
+const OUT_MS = 300;
+const IN_MS = 300;
+const IN_DELAY_MS = 80;
 const STAGGER_MS = 6;
-const EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
+const EASE = "var(--ease-in-out)";
 const TOTAL_MS = IN_DELAY_MS + IN_MS + 60 * STAGGER_MS;
 
 type Op = { char: string; kind: "keep" | "add" | "remove" };

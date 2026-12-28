@@ -1,3 +1,4 @@
+import { withDialKit } from "dialkit/next";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -17,4 +18,5 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Lets Save in the DialKit panel write tuned values back to the code (development only).
+export default withDialKit(nextConfig);

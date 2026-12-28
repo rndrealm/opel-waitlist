@@ -15,7 +15,7 @@ const REVEAL_EVENT = "intro:reveal";
 /** Longest the page may stay hidden while the coin loads; after that the intro is skipped. */
 const MAX_WAIT_MS = 3000;
 /** Covers the longest reveal animation in globals.css. */
-const REVEAL_MS = 1500;
+const REVEAL_MS = 1000;
 
 /**
  * Runs inline in <head>. Owns the deadline and the skip, so the page always appears

@@ -3,17 +3,17 @@ import type { DetailKey } from "./waitlist-api";
 /** Both the invite code and the phone number are 9 digits in the design. */
 export const DIGITS = 9;
 
-/** Bottom copy, one string per line. */
+/** Copy at the bottom of a step: a bold title, then a grey line. */
 export const COPY = {
-  landingTitle: ["claim", "your dime"],
-  landing: ["dime is available by invitation only.", "bring your number, or ask for one to join the waitlist."],
-  ask: ["dime is invitation only for now,", "request your access to get in the line."],
-  phone: ["enter your phone number", "to join the waitlist."],
-  inviteDone: ["invitation confirmed.", "enter your details to complete", "your registration."],
-  requestDone: ["we’ve got your number.", "if a spot opens up, we’ll give you a buzz."],
-  detailsInvite: ["you are now on the list.", "leave us your phone and we’ll", "let you know when your dime is ready."],
-  detailsRequest: ["you are now on the list.", "leave us your name and email and", "we’ll let you know when your dime is ready."],
-  sent: ["you’re all set.", "we’ll be in touch", "when your dime is ready."],
+  invite: { title: "Claim your Dime", line: "By invitation, or join the waitlist." },
+  request: { title: "Join the waitlist", line: "Enter your phone number." },
+  sent: { title: "You’re all set", line: "We’ll be in touch when your Dime is ready." },
+};
+
+/** The place in line, as the details sentence says it: "number 08 on the list." */
+export const POSITION = {
+  invite: { before: "number", after: "on the list." },
+  request: { before: "number", after: "in line." },
 };
 
 export const ERRORS = {
@@ -25,7 +25,8 @@ export const ERRORS = {
 /* Details sentence */
 
 export type Part = {
-  placeholder: string;
+  /** Filled in by the space bar. */
+  completion?: string;
   /** Defaults to the blank's label. */
   label?: string;
   /** Length below which Send focuses this part. */
@@ -39,6 +40,8 @@ export type Blank = {
   /** Punctuation kept on the blank's line. */
   after?: string;
   label: string;
+  /** Shown while the whole blank is empty; the first digit or letter opens it into its parts. */
+  placeholder: string;
   /** Inputs and the fixed characters between them. */
   layout: (Part | string)[];
   type: "text" | "email" | "tel";
@@ -51,20 +54,22 @@ export const BLANKS: Record<DetailKey, Blank> = {
     before: "I’m",
     after: ",",
     label: "Your name",
-    layout: [{ placeholder: "name", min: 2, autoComplete: "name" }],
+    placeholder: "name",
+    layout: [{ min: 2, autoComplete: "name" }],
     type: "text",
     error: "Add your name.",
   },
   email: {
     key: "email",
-    before: "write to me at",
+    before: "Write to me at",
     label: "Your email",
+    placeholder: "email address",
     layout: [
-      { placeholder: "jon", label: "Email, before the @", min: 1, autoComplete: "email" },
+      { label: "Email, before the @", min: 1, autoComplete: "email" },
       "@",
-      { placeholder: "email", label: "Email domain", min: 1 },
+      { label: "Email domain", min: 1 },
       ".",
-      { placeholder: "com", label: "Email ending, like com", min: 2 },
+      { completion: "com", label: "Email ending, like com", min: 2 },
     ],
     type: "email",
     error: "That email doesn’t look right.",
@@ -73,13 +78,14 @@ export const BLANKS: Record<DetailKey, Blank> = {
     key: "phone",
     before: "or call",
     label: "Your phone number",
+    placeholder: "phone number",
     layout: [
       "(",
-      { placeholder: "123", label: "Area code", min: 3, autoComplete: "tel-national" },
+      { label: "Area code", min: 3, autoComplete: "tel-national" },
       ") ",
-      { placeholder: "000", label: "Phone, first 3 digits", min: 3 },
+      { label: "Phone, first 3 digits", min: 3 },
       "-",
-      { placeholder: "000", label: "Phone, last 3 digits", min: 3 },
+      { label: "Phone, last 3 digits", min: 3 },
     ],
     type: "tel",
     error: "Add all 9 digits of your phone number.",

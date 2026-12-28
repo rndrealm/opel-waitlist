@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { BLANKS, type Blank, type Part } from "@/lib/constants";
 import { DETAIL_VALID, type DetailKey, type Details } from "@/lib/waitlist-api";
 
@@ -23,8 +23,18 @@ const CODEC: Record<DetailKey, { split: (v: string) => string[]; join: (parts: s
   },
   // A space per missing digit: "42 923" → 42 | 923 | ""
   phone: {
-    split: (v) => [0, 3, 6].map((at) => v.padEnd(9).slice(at, at + 3).trim()),
-    join: (parts) => parts.map((p) => p.padEnd(3)).join("").trimEnd(),
+    split: (v) =>
+      [0, 3, 6].map((at) =>
+        v
+          .padEnd(9)
+          .slice(at, at + 3)
+          .trim(),
+      ),
+    join: (parts) =>
+      parts
+        .map((p) => p.padEnd(3))
+        .join("")
+        .trimEnd(),
   },
 };
 
@@ -35,13 +45,25 @@ type Props = {
   onSend: () => void;
   invalid: DetailKey | null;
   locked: boolean;
+  /** Their place in line, said right after the name. */
+  position: { before: string; value: string; after: string };
+  positionRef: Ref<HTMLSpanElement>;
 };
 
+/** Zero-width text: takes no room, but keeps an empty cell on the line of the sentence. */
+const BASELINE = "\u200b";
+
+/** The rounded container every blank, and the number, sits in. */
+const CONTAINER = "relative px-[0.16em] whitespace-nowrap";
+const Container = () => (
+  <span aria-hidden className="absolute inset-x-0 inset-y-[0.09em] -z-10 rounded-[0.16em] bg-blank" />
+);
+
 /**
- * Details as a fill-in sentence: "I’m [name], write to me at [jon]@[email].[com] or call ([123]) [000]-[000]."
- * A part keeps its placeholder width while edited, so typing doesn't reflow the sentence.
+ * Details as a fill-in sentence: "I’m [name], number [08] on the list. Write to me at [email address] or call [phone number]."
+ * An empty blank is one input ("email address"); typing opens it into its parts.
  */
-export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }: Props) {
+export function SentenceForm({ keys, values, onChange, onSend, invalid, locked, position, positionRef }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const inputs = useRef<Partial<Record<DetailKey, (HTMLInputElement | null)[]>>>({});
   const [shaking, setShaking] = useState<DetailKey | null>(null);
@@ -84,8 +106,11 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
   const change = (key: DetailKey, index: number, next: string) => {
     const parts = CODEC[key].split(values[key]);
     const set = (updated: string[], focus?: [number, "start" | "end"]) => {
-      onChange(key, CODEC[key].join(updated));
+      const joined = CODEC[key].join(updated);
+      onChange(key, joined);
       if (focus) focusPart(key, ...focus);
+      // Emptied from a later part: the blank closes, leaving only the first.
+      else if (!joined && index > 0) focusPart(key, 0, "end");
     };
 
     if (key === "name") return set([next]);
@@ -113,10 +138,10 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
     }
     // Space bar: finishes the ending ("" or "c" → "com"), otherwise moves on to the next part.
     if (/\s$/.test(next) && clean === parts[index]) {
-      const { placeholder } = partsOf(BLANKS.email)[index];
-      if (index === 2 && clean !== placeholder && placeholder.startsWith(clean)) {
-        parts[2] = placeholder;
-        return set(parts, [2, "end"]);
+      const { completion } = partsOf(BLANKS.email)[index];
+      if (completion && clean !== completion && completion.startsWith(clean)) {
+        parts[index] = completion;
+        return set(parts, [index, "end"]);
       }
       const following = keys[keys.indexOf(key) + 1];
       if (clean && index < 2) focusPart(key, index + 1, "end");
@@ -182,102 +207,115 @@ export function SentenceForm({ keys, values, onChange, onSend, invalid, locked }
           e.preventDefault();
           attemptSend();
         }}
-        className="isolate max-w-[min(100vw-3rem,900px)] text-center text-balance text-[clamp(28px,4.2vw,48px)] leading-[1.25] font-bold text-ink outline-none"
+        className="isolate max-w-[min(100vw-3rem,900px)] text-center text-balance text-title text-ink outline-none"
       >
         {keys.map((key, blankIndex) => {
           const blank = BLANKS[key];
           const parts = CODEC[key].split(values[key]);
           const valid = DETAIL_VALID[key](values[key]);
-          const multi = parts.length > 1;
+          const empty = !values[key];
+          const multi = parts.length > 1 && !empty;
           let partIndex = 0;
           return (
-            <Fragment key={key}>
-              {blankIndex > 0 && " "}
+            // A line per blank, so the sentence doesn't break elsewhere as one grows.
+            <span key={key} className="block">
               {blank.before}{" "}
               <span className="whitespace-nowrap">
                 <span
                   role={multi ? "group" : undefined}
                   aria-label={multi ? blank.label : undefined}
+                  // A press beside the text lands on the part being filled.
+                  onMouseDown={(e) => {
+                    if (e.target instanceof HTMLInputElement || locked) return;
+                    e.preventDefault();
+                    focusPart(key, Math.max(0, parts.findLastIndex(Boolean)), "end");
+                  }}
                   onAnimationEnd={(e) => e.target === e.currentTarget && setShaking(null)}
-                  className={`relative inline-flex items-baseline align-baseline whitespace-nowrap ${
+                  className={`inline-grid items-baseline justify-items-start align-baseline ${CONTAINER} ${
                     shaking === key ? "animate-shake" : ""
                   }`}
                 >
-                  {blank.layout.map((item, i) => {
-                    if (typeof item === "string") {
-                      // No "@" in the empty sentence; it appears once the address reaches the domain.
-                      const hidden =
-                        item === "@" && !(parts[0] && (parts[1] || parts[2] || editing === `${key}-1`));
+                  <Container />
+                  {/* Holds the placeholder's width while empty, then eases shut: from there the container grows with the text. */}
+                  <span
+                    aria-hidden
+                    className="invisible col-start-1 row-start-1 grid h-0 self-start transition-[grid-template-columns] duration-300 ease-out"
+                    style={{ gridTemplateColumns: empty ? "1fr" : "0fr" }}
+                  >
+                    <span className="min-w-0 overflow-hidden">{blank.placeholder}</span>
+                  </span>
+                  <span className="col-start-1 row-start-1 inline-flex min-w-[1.6em] items-baseline">
+                    {blank.layout.map((item, i) => {
+                      if (typeof item === "string") {
+                        // Appears once typing gets past it.
+                        const reached = parts.slice(partIndex).some(Boolean) || editing === `${key}-${partIndex}`;
+                        if (empty || !reached) return null;
+                        return (
+                          <span key={i} aria-hidden className="whitespace-pre text-blank-text">
+                            {item}
+                          </span>
+                        );
+                      }
+                      const index = partIndex++;
+                      if (empty && index > 0) return null;
+                      const value = parts[index];
                       return (
-                        <span
-                          key={i}
-                          aria-hidden
-                          className={`whitespace-pre transition-opacity duration-200 ${hidden ? "opacity-0" : ""}`}
-                        >
-                          {item}
+                        <span key={i} className="relative inline-grid">
+                          {/* As wide as its text, with room for the caret. */}
+                          <span aria-hidden className="invisible col-start-1 row-start-1 min-w-[0.08em] whitespace-pre">
+                            {empty ? blank.placeholder : value || BASELINE}
+                          </span>
+                          <input
+                            ref={(el) => {
+                              (inputs.current[key] ??= [])[index] = el;
+                            }}
+                            value={value}
+                            onChange={(e) => change(key, index, e.target.value)}
+                            onKeyDown={(e) => onKeyDown(e, key, index, blankIndex)}
+                            onFocus={() => setEditing(`${key}-${index}`)}
+                            onBlur={() => setEditing(null)}
+                            readOnly={locked}
+                            type={blank.type === "email" ? "text" : blank.type}
+                            inputMode={blank.type === "tel" ? "numeric" : blank.type === "email" ? "email" : "text"}
+                            autoComplete={item.autoComplete ?? "off"}
+                            autoCapitalize={key === "name" ? "words" : "off"}
+                            spellCheck={false}
+                            autoFocus={blankIndex === 0 && index === 0}
+                            enterKeyHint={blankIndex === keys.length - 1 ? "send" : "next"}
+                            placeholder={empty ? blank.placeholder : ""}
+                            aria-label={(!empty && item.label) || blank.label}
+                            aria-required
+                            aria-invalid={attempted && !valid ? true : undefined}
+                            aria-describedby={error && invalid === key ? "details-error" : undefined}
+                            className="absolute inset-0 w-full font-display bg-transparent p-0 normal-case text-blank-text caret-ink outline-none placeholder:text-blank-placeholder"
+                          />
                         </span>
                       );
-                    }
-                    const index = partIndex++;
-                    const value = parts[index];
-                    return (
-                      <span key={i} className="relative inline-grid">
-                        <span
-                          aria-hidden
-                          className={`absolute -inset-x-[0.06em] inset-y-[0.08em] -z-10 origin-left bg-highlight transition-transform duration-300 ease-out ${
-                            value ? "scale-x-100" : "scale-x-0"
-                          }`}
-                        />
-                        {/* Width = max(sizers): placeholder while empty or edited, else the text. */}
-                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre normal-case">
-                          {!value || key === "phone" || editing === `${key}-${index}` ? item.placeholder : value}
-                        </span>
-                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-pre normal-case">
-                          {value}
-                        </span>
-                        <input
-                          ref={(el) => {
-                            (inputs.current[key] ??= [])[index] = el;
-                          }}
-                          value={value}
-                          onChange={(e) => change(key, index, e.target.value)}
-                          onKeyDown={(e) => onKeyDown(e, key, index, blankIndex)}
-                          onFocus={() => key !== "phone" && setEditing(`${key}-${index}`)}
-                          onBlur={() => setEditing(null)}
-                          readOnly={locked}
-                          type={blank.type === "email" ? "text" : blank.type}
-                          inputMode={blank.type === "tel" ? "numeric" : blank.type === "email" ? "email" : "text"}
-                          autoComplete={item.autoComplete ?? "off"}
-                          autoCapitalize={key === "name" ? "words" : "off"}
-                          spellCheck={false}
-                          autoFocus={blankIndex === 0 && index === 0}
-                          // Drop the default ~20ch width; the sizers decide.
-                          size={1}
-                          enterKeyHint={blankIndex === keys.length - 1 ? "send" : "next"}
-                          placeholder={item.placeholder}
-                          aria-label={item.label ?? blank.label}
-                          aria-required
-                          aria-invalid={attempted && !valid ? true : undefined}
-                          aria-describedby={error && invalid === key ? "details-error" : undefined}
-                          className="col-start-1 row-start-1 w-full min-w-0 font-display bg-transparent p-0 normal-case text-ink caret-ink outline-none placeholder:text-gray-2"
-                        />
-                      </span>
-                    );
-                  })}
+                    })}
+                  </span>
                 </span>
                 {blankIndex === keys.length - 1 ? "." : blank.after}
               </span>
-            </Fragment>
+              {key === "name" && (
+                <>
+                  {" "}
+                  {position.before}{" "}
+                  <span className={`inline-block text-blank-text ${CONTAINER}`}>
+                    <Container />
+                    <span ref={positionRef} className="inline-block">
+                      {position.value}
+                    </span>
+                  </span>{" "}
+                  {position.after}
+                </>
+              )}
+            </span>
           );
         })}
       </form>
 
-      {/* The nbsp toggle re-announces a repeated error. */}
-      <p
-        id="details-error"
-        role="alert"
-        className="absolute top-full left-1/2 mt-6 -translate-x-1/2 text-center text-body-2 whitespace-nowrap text-neutral-950 lowercase"
-      >
+      {/* Said, not shown: the shake and the focus point at the blank. The nbsp toggle re-announces a repeated error. */}
+      <p id="details-error" role="alert" className="sr-only">
         {error && `${error}${attempts % 2 ? "\u00a0" : ""}`}
       </p>
     </div>

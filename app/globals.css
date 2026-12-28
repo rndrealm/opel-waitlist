@@ -8,38 +8,71 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-gray-2: #cecece;
+  /* Placeholders. */
+  --color-gray-2: oklch(0.851 0 0);
   --color-ink: #020202;
-  --color-neutral-950: #141414;
+  /* Supporting copy: a light grey that still reads clearly at 14px on white (about 4.9:1). */
+  --color-muted: oklch(0.55 0 0);
+  /* Grey button: container and label. */
+  --color-surface: oklch(0.943 0.0013 106);
+  --color-label: oklch(0.214 0.0025 68);
   --color-highlight: #ffdc00;
+  /* Container of a blank in the details sentence: the highlight yellow. */
+  --color-blank: var(--color-highlight);
+  /* Text on it: a dark yellow for the placeholder (about 5:1), black once typed (about 15:1). */
+  --color-blank-placeholder: oklch(0.45 0.09 98);
+  --color-blank-text: var(--color-ink);
   /* Schibsted Grotesk, loaded in layout.tsx. */
   --font-display: var(--font-display-src), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-display);
-  --text-body-2: 16px;
-  --text-body-2--line-height: 1.1;
-  --text-body-2--letter-spacing: 0.02em;
+  /* Type roles. Each carries its own size, leading, tracking and weight; numerals are 600, the landing copy 500, everything else 700.
+     text-display, text-lead, text-hero and text-title are below, as they also depend on the screen. */
+  --text-body: 1rem;
+  --text-body--line-height: 1.1;
+  --text-body--letter-spacing: 0.02em;
+  --text-body--font-weight: 700;
 
-  --animate-digit-in: digit-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-caret: caret 1s steps(1) infinite;
-  --animate-shake: shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  /* Motion. Everything on the page arrives and leaves the same way: a short fade out of a soft blur.
+     Leaving is quicker than arriving. The 3D scenes keep their own timings (coin-model, case-model). */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --animate-enter: enter 500ms var(--ease-out) var(--enter-delay, 0ms) both;
+  --animate-digit-in: digit-in var(--digit-ms) var(--ease-out);
+  --animate-caret: caret var(--caret-ms) ease-in-out infinite;
+  --animate-spinner: spin 700ms linear infinite;
+  --animate-shake: shake var(--shake-ms) cubic-bezier(0.36, 0.07, 0.19, 0.97);
 
-  --animate-fade-in: fade-in 400ms ease-out both;
-
-  @keyframes fade-in {
+  @keyframes enter {
     from {
       opacity: 0;
-      transform: translateY(4px);
+      filter: blur(4px);
+      transform: translateY(6px);
     }
   }
 
+  /* The --digit, --caret, --shake and --change values come from hooks/use-number-dials.ts. */
   @keyframes digit-in {
     from {
       opacity: 0;
+      filter: blur(var(--digit-blur));
+      transform: translateY(var(--digit-rise)) scale(var(--digit-scale));
+    }
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
     }
   }
 
   @keyframes caret {
-    50% {
+    0%,
+    45%,
+    100% {
+      opacity: 1;
+    }
+    65%,
+    80% {
       opacity: 0;
     }
   }
@@ -47,33 +80,57 @@
   @keyframes shake {
     20%,
     60% {
-      transform: translateX(-14px);
+      transform: translateX(calc(var(--shake-px) * -1));
     }
     40%,
     80% {
-      transform: translateX(14px);
+      transform: translateX(var(--shake-px));
     }
   }
 }
 
-/* Landing headline ("claim your dime"): 120px on desktop, shrinks to fit narrow or short screens. */
+/* Title of the copy at the bottom of each step ("Claim your Dime"). */
 @utility text-display {
-  font-size: clamp(48px, min(17.5vw, 22svh), 120px);
-  line-height: 0.9;
-  letter-spacing: -0.02em;
+  font-size: 1rem;
+  line-height: 1.3;
+  font-weight: 700;
 }
 
-/* Big hero numerals ("123 456 789" / "no. 08"). */
+/* The line under it: smaller, lighter and grey. */
+@utility text-lead {
+  font-size: 0.875rem;
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+/* Big hero numerals ("123 456 789" / "08"). */
 @utility text-hero {
-  font-size: min(90px, 12.5vw, 16svh);
+  font-size: min(5.625rem, 12.5vw, 16svh);
+  font-weight: 600;
   line-height: 1;
   letter-spacing: 0;
   white-space: nowrap;
   @variant lg {
-    font-size: min(120px, 12vw, 18svh);
+    font-size: min(7.5rem, 12vw, 18svh);
   }
   /* Proportional: Schibsted's tabular digits are redrawn (slab-footed 1) and look like another font. */
   font-variant-numeric: proportional-nums;
+}
+
+/* The details sentence. */
+@utility text-title {
+  /* Capped by height too: it shares the page with the bud and the copy below. */
+  font-size: min(clamp(1.75rem, 4.2vw, 3rem), 7.5vw, 5.6svh);
+  line-height: 1.4; /* room between the containers of stacked lines */
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+/* The one way out: add to anything with `transition`, instead of its duration. Pairs with animate-enter. */
+@utility leave {
+  opacity: 0;
+  filter: blur(4px);
+  --tw-duration: 250ms; /* read by `transition` */
 }
 
 /* One character cell of hero text — shared by the code field and the reels so they line up exactly. */
@@ -106,58 +163,31 @@
   }
 }
 
-/* Page intro — see lib/intro.ts for the states. Digits rise first, then copy, then nav. */
+/* Page intro — see lib/intro.ts for the states. The landing copy arrives once the coin has become the bud. */
 [data-intro="wait"],
 [data-intro="play"] {
   .intro-fade,
-  .intro-digits,
   .intro-image {
     opacity: 0;
   }
 }
 
-[data-intro="reveal"] {
-  .intro-fade {
-    animation: intro-fade 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--intro-delay, 0ms) backwards;
-  }
-  .intro-digits form .hero-slot {
-    animation: intro-rise 800ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 35ms) backwards;
-  }
+[data-intro="reveal"] .intro-fade {
+  animation: enter 700ms var(--ease-out) var(--enter-delay, 0ms) both;
 }
 
-@keyframes intro-fade {
-  from {
-    opacity: 0;
-    filter: blur(6px);
-    transform: translateY(8px);
-  }
-}
-
-/* The clip keeps the baseline fixed, so each digit rises out of an invisible slot. */
-@keyframes intro-rise {
-  from {
-    clip-path: inset(0 0 100% 0);
-    transform: translateY(100%);
-  }
-  to {
-    clip-path: inset(0);
-    transform: none;
-  }
-}
-
-/* Hero swap (code → queue number, invite ↔ phone): the footer copy's blur, scaled to the hero
-   (6px at 24px ≈ 0.25em; less here so the big digits don't smear). Referenced from inline styles. */
+/* Hero swap (code → queue number, invite ↔ phone): the same blur, scaled to the hero. Used by hero-swap.tsx. */
 @keyframes hero-blur-out {
   to {
     opacity: 0;
-    filter: blur(0.08em);
+    filter: blur(var(--change-blur));
   }
 }
 
 @keyframes hero-blur-in {
   from {
     opacity: 0;
-    filter: blur(0.08em);
+    filter: blur(var(--change-blur));
   }
 }
 
@@ -170,7 +200,7 @@ body {
    Clipping it to the glyphs hides it, so the highlighter mark behind the blank shows instead. */
 input:autofill {
   background-clip: text;
-  -webkit-text-fill-color: var(--color-ink, #020202);
+  -webkit-text-fill-color: var(--color-blank-text);
 }
 
 /* While previewing a suggestion the browser draws it in the system font; only ::first-line can restyle that text. */
@@ -178,7 +208,7 @@ input:autofill::first-line {
   font-family: var(--font-display-src), ui-sans-serif, system-ui, sans-serif;
   font-size: inherit;
   font-weight: inherit;
-  color: var(--color-ink, #020202);
+  color: var(--color-blank-text);
 }
 
 @media (prefers-reduced-motion: reduce) {
